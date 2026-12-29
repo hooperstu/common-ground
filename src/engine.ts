@@ -13,7 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
-import { burdenOf, choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
+import { choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
@@ -451,12 +451,11 @@ export class Engine {
     if (needRows && pickupsChanged) this.scheduleSync()
     const lookups = { t, d, pp: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.t, ppd: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.d }
     this.journeys = F.journeys(this.people, this.cars, { ...lookups, pickups: this.pickups })
-    this.trip = this.trips(this.journeys)
-    const venueTrip = this.trips(F.journeys(this.people, this.cars, { ...lookups, pickups: this.venuePickups }))
-    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => {
-      const trip = venueTrip(id, key)
-      return trip && burdenOf(this.goal, trip.seconds, trip.cost)
-    }, this.alpha)
+    this.trip = this.trips(this.journeys, this.goal)
+    // The meeting point is always the fairest on time. The goal changes how people get there, not where they
+    // meet, so the cheapest journeys can never cost more than the fastest ones.
+    const venueTrip = this.trips(F.journeys(this.people, this.cars, { ...lookups, pickups: this.venuePickups }), 'fastest')
+    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venueTrip(id, key)?.seconds, this.alpha)
     if (!scored.length) {
       if (all.length && gridReady && !needRows && !this.waitingForHomes()) this.status = { kind: 'error', message: 'No route found for everyone.' }
       this.best = null
@@ -476,7 +475,7 @@ export class Engine {
   }
 
   /** Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel. */
-  private trips(journeys: Map<number, F.Journey<Person>>) {
+  private trips(journeys: Map<number, F.Journey<Person>>, goal: Goal) {
     const solo = new Map<string, Choice | null>()
     const byId = new Map(this.people.map((p) => [p.id, p]))
     return (id: number, key: string): Trip | null => {
@@ -494,9 +493,9 @@ export class Engine {
       const k = tkey(id, key)
       let choice = solo.get(k)
       if (choice === undefined) {
-        const ways = this.ways(person, key), crossing = crossingCost(person, cand)
+        const ways = this.ways(id, key), crossing = crossingCost(person, cand)
         // Where their own choice can't get them there, the goal decides.
-        choice = choose(ways, this.goal, person.travel, crossing) ?? choose(ways, this.goal, 'any', crossing)
+        choice = choose(ways, goal, person.travel, crossing) ?? choose(ways, goal, 'any', crossing)
         solo.set(k, choice)
       }
       return choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
@@ -504,8 +503,8 @@ export class Engine {
   }
 
   /** Every way someone travelling alone could reach a spot. */
-  private ways(person: Person, key: string): Ways {
-    const seconds = this.times.get(tkey(person.id, key)), metres = this.dists.get(tkey(person.id, key))
+  ways(id: number, key: string): Ways {
+    const seconds = this.times.get(tkey(id, key)), metres = this.dists.get(tkey(id, key))
     return { drive: seconds == null ? null : { seconds, metres: metres ?? 0 }, transit: null, flights: [] }
   }
 

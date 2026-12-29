@@ -31,7 +31,7 @@ export type Choice = {
   seconds: number
   metres: number
   cost: number
-  /** What the goal minimises, in seconds, so spots can be compared as plain travel times are. */
+  /** What the goal minimises: time, money or both, in seconds. */
   burden: number
   parts: JourneyPart[]
 }
