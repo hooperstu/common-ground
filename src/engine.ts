@@ -59,6 +59,8 @@ export type PersonResult = {
   car: { driving: boolean; with: string[]; meetPoint: boolean } | null
   /** Estimated cost in pounds, when known. */
   cost?: number
+  /** Their own travel choice couldn't get them there, so another way is shown. */
+  unmet?: TravelChoice
   /** Stages of a journey that isn't one drive. */
   parts?: JourneyPart[]
 }
@@ -593,6 +595,7 @@ export class Engine {
       const route = main && this.routes.get(legKey(main.points))
       people.push({
         person, seconds: trip.seconds, metres: trip.metres, cost: trip.cost,
+        unmet: trip.choice && person.travel !== 'any' && trip.choice.mode !== person.travel ? person.travel : undefined,
         parts: trip.choice && trip.choice.mode !== 'drive' ? trip.choice.parts : undefined, via: route?.via ?? '', exact: !!route,
         car: j.car && {
           driving: j.car.driver.id === person.id,
