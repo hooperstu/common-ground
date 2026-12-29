@@ -27,6 +27,22 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 6. **Routes.** Real road routes to the meeting point are fetched in the background, cached, and drawn
    in each person's colour. Until a route arrives a dotted line is shown.
 
+## Logistics
+
+The **Logistics** tab plans a fleet's routes round up to 30 addresses, from up to 10 bases.
+
+1. **Paste.** Addresses are separated by commas, and can contain commas themselves: one ends at its postcode, or where
+   the next house number starts. New lines, semicolons and "quoted, addresses" work too.
+2. **Find.** An address with a UK postcode is placed at the postcode. The rest go to Nominatim, one a second. Any
+   that can't be found are listed first, in red, to correct in place. Names that match several places ask which.
+3. **Plan.** One OSRM table gives the drive times between every pair. The planner (`src/logistics/planner.ts`, in a
+   web worker) shares the stops between vehicles and orders them, for the least driving or the earliest finish, within
+   the longest day. Its tests compare it with every possible plan on small lists. On long lists, no quick method can
+   prove a plan is the very best.
+4. **Not served.** An address with no road, too far for a day, or that no vehicle has time for is listed with the reason.
+
+Vehicles of one base are alike: there are no loads, time windows or traffic.
+
 ## Lift sharing
 
 Each person can ride with someone else instead of driving. The choice is made on the person being
@@ -62,7 +78,8 @@ npm run build    # check, then write the site to dist/
 |---|---|
 | `src/engine.ts` | Holds the list, runs the calculation and publishes a snapshot for the screens |
 | `src/lib/` | Plain functions: scoring, address lookup, travel times, saved lists and share links |
-| `src/components/`, `src/App.tsx` | The screens and the map, made from Noodle components |
+| `src/logistics/` | Logistics mode: reading addresses, planning, its state and screens |
+| `src/components/`, `src/modes/`, `src/App.tsx` | The screens and the map, made from Noodle components |
 | `src/config.ts` | The free services used, and their limits |
 | `src/vendor/noodle/` | Noodle, copied from its `releases/` folder. Don't edit it: to upgrade, replace the folder |
 
