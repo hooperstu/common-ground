@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { burdenOf, choose, crossingCost, fuelCost, HIRE_COLLECTION_SECONDS, PRICES, type Flight, type Goal, type Ways } from './options'
+import { choose, crossingCost, driveCarbon, fuelCost, GOALS, groupBurden, HIRE_COLLECTION_SECONDS, PRICES, type Flight, type Goal, type Ways } from './options'
 
 const HOUR = 3600
 const stage = (hours: number, km: number) => ({ seconds: hours * HOUR, metres: km * 1000 })
@@ -15,54 +15,73 @@ const far: Ways = { drive: stage(21, 2200), transit: stage(20, 2200), flights: [
 const shape = (ways: Ways, goal: Goal) => choose(ways, goal, 'any')!.parts.map((p) => (p.hire ? 'hire' : p.mode))
 
 test('one journey mixes ways of travelling, and the mix depends on the goal', () => {
-  expect(shape(far, 'fastest')).toEqual(['drive', 'fly', 'hire'])
-  expect(shape(far, 'cheapest')).toEqual(['transit', 'fly', 'transit'])
-  // Driving to the airport is worth it; hiring a car at the other end just isn't.
-  expect(shape(far, 'economic')).toEqual(['drive', 'fly', 'transit'])
+  expect(shape(far, 'time')).toEqual(['drive', 'fly', 'hire'])
+  expect(shape(far, 'economy')).toEqual(['transit', 'fly', 'transit'])
+  // Twenty hours by train saves a flight's emissions, but not when it takes two days.
+  expect(shape(far, 'environment')).toEqual(['transit'])
+  expect(shape({ ...far, transit: stage(90, 2200) }, 'environment')).toEqual(['transit', 'fly', 'transit'])
 })
 
 test('a hire car adds its hire, fuel and collection time', () => {
-  const last = choose(far, 'fastest', 'any')!.parts[2]
+  const last = choose(far, 'time', 'any')!.parts[2]
   expect(last).toMatchObject({ mode: 'drive', hire: true, seconds: HOUR + HIRE_COLLECTION_SECONDS })
   expect(last.cost).toBeCloseTo(PRICES.hireEachWay + fuelCost(80_000))
 })
 
 test('a hire car is skipped when public transport is quicker than collecting one', () => {
   const near = { ...flight, fromAirport: { drive: stage(0.4, 20), transit: stage(0.7, 20) } }
-  expect(shape({ ...nowhere, flights: [near] }, 'fastest')).toEqual(['drive', 'fly', 'transit'])
+  expect(shape({ ...nowhere, flights: [near] }, 'time')).toEqual(['drive', 'fly', 'transit'])
 })
 
 test('each goal wins on its own measure, and the parts add up', () => {
-  const by = (goal: Goal) => choose(far, goal, 'any')!
-  const [fastest, cheapest, economic] = [by('fastest'), by('cheapest'), by('economic')]
-  expect(fastest.seconds).toBeLessThanOrEqual(Math.min(cheapest.seconds, economic.seconds))
-  expect(cheapest.cost).toBeLessThanOrEqual(Math.min(fastest.cost, economic.cost))
-  for (const c of [fastest, cheapest]) expect(economic.burden).toBeLessThanOrEqual(burdenOf('economic', c.seconds, c.cost))
-  for (const c of [fastest, cheapest, economic]) {
-    expect(c.parts.reduce((n, p) => n + p.seconds, 0)).toBeCloseTo(c.seconds)
-    expect(c.parts.reduce((n, p) => n + p.cost!, 0)).toBeCloseTo(c.cost)
+  const all = GOALS.map((goal) => ({ goal, ...choose(far, goal, 'any')! }))
+  const figure = { time: 'seconds', distance: 'metres', economy: 'cost', environment: 'carbon' } as const
+  for (const mine of all) {
+    const f = figure[mine.goal]
+    for (const other of all) expect(mine[f], `${mine.goal} against ${other.goal}`).toBeLessThanOrEqual(other[f])
+    for (const k of ['seconds', 'metres', 'cost', 'carbon'] as const) expect(mine.parts.reduce((n, p) => n + p[k]!, 0)).toBeCloseTo(mine[k])
+  }
+})
+
+test('for the environment, trains and full cars come well before driving alone or flying', () => {
+  const trip = { drive: stage(2, 200), transit: stage(3.5, 200), flights: [] }
+  expect(choose(trip, 'environment', 'any')!.mode).toBe('transit')
+  expect(choose(trip, 'time', 'any')!.mode).toBe('drive')
+  const alone = driveCarbon(200_000)
+  expect(choose(trip, 'environment', 'any')!.carbon).toBeLessThan(alone / 4)
+  expect(driveCarbon(200_000, 4)).toBeCloseTo(alone / 4)
+  const fly = choose({ ...nowhere, flights: [{ ...flight, fly: stage(4, 500) }] }, 'environment', 'any')!
+  expect(fly.carbon).toBeGreaterThan(100)
+})
+
+test('a shared car asks less of the group, whatever the goal', () => {
+  const toll = { seconds: 2 * HOUR, metres: 160_000, cost: fuelCost(160_000), carbon: driveCarbon(160_000) }
+  const half = { ...toll, cost: toll.cost / 2, carbon: toll.carbon / 2 }
+  for (const goal of GOALS) {
+    const apart = 2 * groupBurden(goal, { ...toll, driven: stage(2, 160) })
+    expect(2 * groupBurden(goal, { ...half, driven: stage(1, 80) }), goal).toBeLessThan(apart)
   }
 })
 
 test("a person's own choice beats the goal", () => {
-  expect(choose(far, 'fastest', 'drive')!.parts.map((p) => p.mode)).toEqual(['drive'])
-  expect(choose(far, 'fastest', 'transit')!.mode).toBe('transit')
-  expect(choose({ drive: stage(1, 60), transit: null, flights: [flight] }, 'cheapest', 'fly')!.mode).toBe('fly')
-  expect(choose({ drive: stage(1, 60), transit: null, flights: [] }, 'fastest', 'fly')).toBeNull()
+  expect(choose(far, 'time', 'drive')!.parts.map((p) => p.mode)).toEqual(['drive'])
+  expect(choose(far, 'time', 'transit')!.mode).toBe('transit')
+  expect(choose({ drive: stage(1, 60), transit: null, flights: [flight] }, 'economy', 'fly')!.mode).toBe('fly')
+  expect(choose({ drive: stage(1, 60), transit: null, flights: [] }, 'time', 'fly')).toBeNull()
 })
 
 test('the cheaper of two flights can be the slower one', () => {
   const viaMunich = { ...flight, changes: 1 }
   const direct = { ...flight, from: 'LHR', label: 'London to Rome', toAirport: { drive: stage(4, 320), transit: null } }
   const ways = { ...nowhere, flights: [viaMunich, direct] }
-  expect(choose(ways, 'fastest', 'any')!.parts[1].from).toBe('MAN')
-  expect(choose({ ...nowhere, flights: [{ ...viaMunich, changes: 3 }, direct] }, 'cheapest', 'any')!.parts[1].from).toBe('LHR')
+  expect(choose(ways, 'time', 'any')!.parts[1].from).toBe('MAN')
+  expect(choose({ ...nowhere, flights: [{ ...viaMunich, changes: 3 }, direct] }, 'economy', 'any')!.parts[1].from).toBe('LHR')
 })
 
 test('nobody spends hours to save pennies', () => {
   const ways = { drive: stage(2, 200), transit: null, flights: [] }
   const slow = { ...ways, transit: stage(12, 100) } // £18, against £19.40 to drive
-  expect(choose(slow, 'cheapest', 'any')!.mode).toBe('drive')
+  expect(choose(slow, 'economy', 'any')!.mode).toBe('drive')
 })
 
 test('driving over the sea pays for a crossing', () => {
@@ -75,5 +94,5 @@ test('driving over the sea pays for a crossing', () => {
   expect(crossingCost(dublin, belfast)).toBe(0)
   for (const place of [campbeltown, penzance, lowestoft, holyhead]) expect(crossingCost(dover, place)).toBe(0)
   for (const place of [dieppe, calais]) expect(crossingCost(paris, place)).toBe(0)
-  expect(choose({ drive: stage(5, 460), transit: null, flights: [] }, 'cheapest', 'any', PRICES.carFerry)!.cost).toBeCloseTo(PRICES.carFerry + fuelCost(460_000))
+  expect(choose({ drive: stage(5, 460), transit: null, flights: [] }, 'economy', 'any', PRICES.carFerry)!.cost).toBeCloseTo(PRICES.carFerry + fuelCost(460_000))
 })

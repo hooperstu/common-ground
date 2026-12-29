@@ -73,8 +73,8 @@ export type Toll = { seconds: number; metres: number; cost: number; carbon: numb
 
 /** An ordinary hour on the road: 80 km, £20 or 13 kg. It turns every measure into seconds, so that all goals can use one scale. */
 const HOUR_OF = { metres: 80_000, cost: 20, carbon: 13 }
-/** Outside the time goal, an hour still counts for a little, so nobody spends hours to save pennies. */
-const TIME_SHARE: Record<Goal, number> = { time: 1, distance: 0.25, economy: 0.05, environment: 0.05 }
+/** Outside the time goal, an hour still counts for a little, so nobody spends hours to save pennies or a little carbon. */
+const TIME_SHARE: Record<Goal, number> = { time: 1, distance: 0.25, economy: 0.05, environment: 0.15 }
 
 const goalOnly = (goal: Goal, t: Toll) =>
   goal === 'time' ? 0 : 3600 * (goal === 'distance' ? t.metres / HOUR_OF.metres : goal === 'economy' ? t.cost / HOUR_OF.cost : t.carbon / HOUR_OF.carbon)
@@ -82,19 +82,20 @@ const goalOnly = (goal: Goal, t: Toll) =>
 /** What a journey asks of one person, measured by the goal, in seconds. */
 export const burdenOf = (goal: Goal, t: Toll) => TIME_SHARE[goal] * t.seconds + goalOnly(goal, t)
 
-/** Driving an extra car counts for a fifth of its time, so a lift is worth a few minutes even when time is the goal. */
-const CAR_SAVED = 0.2
+/** Driving an extra car counts for a quarter of its time or distance, so a lift is worth a few minutes even though it saves nobody any time. */
+const CAR_SAVED = 0.25
 
-/** `carMetres` is how far they ride in cars; `driven` is their share of driving those cars. */
-export type Shared = Toll & { carMetres: number; driven: Stage }
+/** `driven` is their share of driving the cars they ride in. */
+export type Shared = Toll & { driven: Stage }
 
 /**
  * What one person's part in a plan asks of the group. Driving counts once per car, shared between those in it, so
- * lifts pay off. `weight` is how much their own time counts.
+ * lifts pay off whatever the goal. `weight` is how much their own time counts.
  */
 export function groupBurden(goal: Goal, t: Shared, weight = 1): number {
-  const own = weight * TIME_SHARE[goal] * t.seconds
-  return own + (goal === 'time' ? CAR_SAVED * t.driven.seconds : goalOnly(goal, { ...t, metres: t.metres - t.carMetres + t.driven.metres }))
+  if (goal === 'time') return weight * t.seconds + CAR_SAVED * t.driven.seconds
+  if (goal === 'distance') return weight * burdenOf(goal, t) + CAR_SAVED * burdenOf(goal, { ...t, ...t.driven })
+  return weight * TIME_SHARE[goal] * t.seconds + goalOnly(goal, t)
 }
 
 /** Fuel for a drive, shared between everyone in the car. */

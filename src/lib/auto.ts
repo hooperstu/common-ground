@@ -9,6 +9,8 @@ export const DOOR_SECONDS = 600;
 const MOST_PARTNERS = 6;
 /** Less shared driving than this isn't worth arranging. */
 const LEAST_SHARED = 300;
+/** A lift must be worth at least this to the group, in seconds: £1, or 12 minutes of driving saved. */
+const LEAST_GAIN = 180;
 
 export type Sharing<P extends Rider> = {
   /** People who may ride with others, or give lifts, unless they are in `fixed`. */
@@ -16,8 +18,8 @@ export type Sharing<P extends Rider> = {
   mayDrive: (p: P) => boolean;
   /** Seconds of driving two people have in common on the way there: 0 when none. */
   shared: (a: P, b: P) => number;
-  /** How a passenger would join this car. */
-  joins: (car: Car<P>, q: P) => CarMode;
+  /** How a passenger could join this car, first choice first. */
+  joins: (car: Car<P>, q: P) => CarMode[];
   /** What a car asks of everyone in it together. Infinity when it can't work. One person alone is a car with no passengers. */
   burden: (car: Car<P>) => number;
 };
@@ -39,32 +41,48 @@ export function shareCars<P extends Rider>(people: P[], fixed: Car<P>[], how: Sh
     return [p.id, new Set(near.sort((a, b) => b.s - a.s).slice(0, MOST_PARTNERS).map((x) => x.id))];
   }));
   const size = (g: Group) => 1 + g.car.passengers.length;
-  const tried = new Map<string, { into: Group; from: Group; made: Group; gain: number } | null>();
-  const ids = new Map<Group, number>();
-  const idOf = (g: Group) => ids.get(g) ?? (ids.set(g, ids.size), ids.size - 1);
-  for (;;) {
-    let best: { into: Group; from: Group; made: Group; gain: number } | null = null;
-    for (const into of groups) for (const from of groups) {
-      if (into === from || !into.takes || !from.free || size(into) + size(from) > SEATS) continue;
-      if (![...from.car.passengers, from.car.driver].some((q) => partners.get(q.id)!.has(into.car.driver.id))) continue;
-      const k = `${idOf(into)}<${idOf(from)}`;
-      let option = tried.get(k);
-      if (option === undefined) {
-        const car: Car<P> = { driver: into.car.driver, passengers: [...into.car.passengers] };
-        for (const q of [from.car.driver, ...from.car.passengers]) {
-          car.passengers.push({ ...q, ride: car.driver.id, carMode: how.joins(car, q) });
-        }
-        const made: Group = { car, burden: how.burden(car), free: into.free, takes: true };
-        const before = into.burden + from.burden;
-        const gain = made.burden === Infinity ? 0 : before === Infinity ? Number.MAX_VALUE : before - made.burden;
-        option = gain > 1 ? { into, from, made, gain } : null;
-        tried.set(k, option);
+  type Move = { into: Group; from: Group[]; made: Group; gain: number };
+  /** What everyone from some other cars moving into this one gains. Each person joins the first way that pays off. */
+  const join = (into: Group, from: Group[]): Move | null => {
+    let { car, burden } = into;
+    const before = [into, ...from].reduce((n, g) => n + g.burden, 0);
+    for (const q of from.flatMap((g) => [g.car.driver, ...g.car.passengers])) {
+      let next: { car: Car<P>; burden: number } | null = null;
+      for (const carMode of how.joins(car, q)) {
+        const tried: Car<P> = { driver: car.driver, passengers: [...car.passengers, { ...q, ride: car.driver.id, carMode }] };
+        const cost = how.burden(tried);
+        // Meeting on the way has to be clearly better than being collected, as it means taking a second car.
+        if (cost < Infinity && (!next || cost < next.burden - LEAST_SHARED / 2)) next = { car: tried, burden: cost };
       }
-      if (option && (!best || option.gain > best.gain)) best = option;
+      if (!next) return null;
+      ({ car, burden } = next);
+    }
+    const gain = before === Infinity ? Number.MAX_VALUE : before - burden;
+    return gain > LEAST_GAIN ? { into, from, made: { car, burden, free: into.free, takes: true }, gain } : null;
+  };
+  const fits = (into: Group, from: Group) =>
+    into !== from && into.takes && from.free && size(into) + size(from) <= SEATS &&
+    [...from.car.passengers, from.car.driver].some((q) => partners.get(q.id)!.has(into.car.driver.id));
+  const tried = new Map<Group, Map<Group, Move | null>>();
+  const better = (a: Move | null, b: Move | null) => (b && (!a || b.gain > a.gain) ? b : a);
+  for (;;) {
+    let best: Move | null = null;
+    for (const into of groups) for (const from of groups) {
+      if (!fits(into, from)) continue;
+      const mine = tried.get(into) ?? new Map<Group, Move | null>();
+      tried.set(into, mine);
+      if (!mine.has(from)) mine.set(from, join(into, [from]));
+      best = better(best, mine.get(from)!);
+    }
+    // Sometimes a car only pays off with three or more in it, as when each would take the train alone.
+    if (!best) for (const into of groups) {
+      const others = groups.filter((g) => fits(into, g) && !g.car.passengers.length)
+        .sort((a, b) => how.shared(b.car.driver, into.car.driver) - how.shared(a.car.driver, into.car.driver));
+      for (let n = 2; n <= others.length && size(into) + n <= SEATS; n++) best = better(best, join(into, others.slice(0, n)));
     }
     if (!best) break;
     const { into, from, made } = best;
-    groups = [...groups.filter((g) => g !== into && g !== from), made];
+    groups = [...groups.filter((g) => g !== into && !from.includes(g)), made];
   }
   return groups.map((g) => g.car).filter((c) => c.passengers.length);
 }

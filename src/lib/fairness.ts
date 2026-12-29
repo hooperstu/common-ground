@@ -106,30 +106,27 @@ export function fineGrid(center: LatLng, coarseSpacing: number) {
   return latticePoints(box, spacing, 'f');
 }
 
-/** Speeds that turn distance into time, so the two can be added up. A mile by air is far less trouble than a mile by road. */
-export const PACE_KMH = { ground: 80, air: 800 };
-
-/** What a journey asks of someone, in seconds: half its time, half its distance at an ordinary pace. */
-export function effort(seconds: number, groundMetres: number, airMetres = 0): number {
-  return (seconds + (groundMetres / PACE_KMH.ground + airMetres / PACE_KMH.air) * 3.6) / 2;
-}
+/** How much the hardest journey counts, against the average one. The rest stops people going far out of their way for a small gain. */
+const EVENNESS = 0.75;
 
 // people: [{id, w}], candidates: [{key, ...}], getEffort(personId, key) -> seconds of effort or null/undefined.
-// The score is the root mean square of everyone's weighted effort. The harder someone's journey, the more it counts,
-// which keeps things even; but every journey counts, so nobody is sent further unless it really helps someone else.
-export function scoreCandidates<C extends { key: string }>(people: Weighted[], candidates: C[], getEffort: (id: number, key: string) => Seconds): Scored<C>[] {
+// The lowest score wins, and mostly follows the hardest journey, so everyone travels about equally. With `evenness` 0 it is
+// the average alone, for what a group adds up rather than shares out.
+export function scoreCandidates<C extends { key: string }>(people: Weighted[], candidates: C[], getEffort: (id: number, key: string) => Seconds, evenness = EVENNESS): Scored<C>[] {
   const mult = people.map((p) => weightMultiplier(p.w));
   const scored: Scored<C>[] = [];
   for (const c of candidates) {
-    let sum = 0, ok = true;
+    let max = 0, sum = 0, ok = true;
     const efforts = new Array<number>(people.length);
     for (let i = 0; i < people.length; i++) {
       const e = getEffort(people[i].id, c.key);
       if (e == null || !isFinite(e)) { ok = false; break; }
       efforts[i] = e;
-      sum += (e * mult[i]) ** 2;
+      const cost = e * mult[i];
+      max = Math.max(max, cost);
+      sum += cost;
     }
-    if (ok) scored.push({ cand: c, efforts, score: Math.sqrt(sum / people.length) });
+    if (ok) scored.push({ cand: c, efforts, score: evenness * max + (1 - evenness) * (sum / people.length) });
   }
   scored.sort((a, b) => a.score - b.score);
   return scored;
@@ -345,14 +342,6 @@ export function planCar<P extends Rider & Weighted & LatLng>(car: Car<P>, spots:
     }
     return best && { node: best, fixed: !!fixed, riders: all };
   }
-}
-
-// Weights used to pick the venue: everyone in a car shares the driver's slider, so a
-// passenger's own slider never moves the venue.
-export function venueWeights<P extends Rider & Weighted>(people: P[], cars: Car<P>[]): Weighted[] {
-  const w = new Map(people.map((p) => [p.id, p.w]));
-  for (const car of cars) for (const q of car.passengers) w.set(q.id, car.driver.w);
-  return people.map((p) => ({ id: p.id, w: w.get(p.id)! }));
 }
 
 // Per-person journey lookups: Map id -> {t(key), d(key), car, plan, stop (index), own (seconds driven to the stop)}.
