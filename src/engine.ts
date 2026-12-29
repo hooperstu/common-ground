@@ -473,13 +473,22 @@ export class Engine {
     this.venuePlans = planCars(this.venuePlans, anchor ? F.spotNode(anchor) : null, false)
     const venue = F.journeys(this.people, this.cars, { t, d, plans: this.venuePlans })
     const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venue.get(id)?.t(key), this.alpha)
+    // A stop that has just moved needs new times before venues can be compared: until then keep the last one,
+    // as long as everyone's own times to it are known.
+    const last = this.best?.cand
+    const waiting = !scored.length && !!last && this.candidates.has(last.key) && this.cars.length > 0 && this.people.every((p) => t(p.id, last.key) != null)
+    const target = scored[0]?.cand ?? (waiting ? last : null)
     const stopsBefore = this.stopsKey()
-    this.plans = planCars(this.plans, scored.length ? F.spotNode(scored[0].cand) : null, true)
+    this.plans = planCars(this.plans, target ? F.spotNode(target) : null, true)
     const stopsChanged = stopsBefore !== this.stopsKey()
     this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.orEstimate(d, (a, b) => F.roughSeconds(a, b) / 3600 * 75000), plans: this.plans })
     const hubsChanged = [...hubs.keys()].some((k) => !this.hubs.has(k))
     this.hubs = hubs
     if (hubsChanged && !this.syncing && this.timesMissing()) this.scheduleSync()
+    if (waiting && this.timesMissing()) {
+      this.publish()
+      return
+    }
     if (!scored.length) {
       if (all.length && gridReady && !this.timesMissing()) this.status = { kind: 'error', message: 'No route found for everyone.' }
       this.best = null
