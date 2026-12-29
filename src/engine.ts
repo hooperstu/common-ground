@@ -112,7 +112,7 @@ export type Snapshot = {
 type Cand = F.Candidate & { fine: boolean; venue?: false; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
 type CarPlan = F.CarPlan & { sig: string }
 /** One person's journey to any spot, priced. */
-type Trip = { seconds: number; metres: number | null; cost: number; effort: number; choice?: Choice; leftCar?: boolean }
+type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice; leftCar?: boolean }
 /** A car whose people fly. `run` is the shared drive to the airport, when anybody joins the driver for it. */
 type AirCar = {
   run: { airport: Cand; journeys: Map<number, F.Journey<Person>>; plan: F.CarPlan } | null
@@ -136,6 +136,8 @@ const legKey = (points: F.LatLng[]) => points.map((p) => `${p.lat.toFixed(5)},${
 export class Engine {
   private people: Person[] = []
   private goal: Goal = 'fastest'
+  /** What the meeting place evens out between people. */
+  private measure: F.Measure = 'balance'
   private selected: number | null = null
   private status: Status = { kind: 'idle' }
   private nextId = 1
@@ -266,6 +268,10 @@ export class Engine {
   }
   setGoal(goal: Goal) {
     this.goal = goal
+    this.peopleChanged()
+  }
+  setMeasure(measure: F.Measure) {
+    this.measure = measure
     this.peopleChanged()
   }
   /** The slider was let go. */
@@ -687,7 +693,10 @@ export class Engine {
     }
     // The venue is chosen using neutral stops, so a passenger's slider never moves the venue; the stops actually shown lead to that venue and follow each member's own slider.
     // Until the stops are known, everyone is taken to travel alone: near enough to say which way the cars will head.
-    const effort = (trip: (id: number, key: string) => Trip | null) => (id: number, key: string) => trip(id, key)?.effort
+    const effort = (trip: (id: number, key: string) => Trip | null) => (id: number, key: string) => {
+      const it = trip(id, key)
+      return it && F.effort(it.seconds, it.metres ?? it.seconds * F.PACE_KMH / 3.6, this.measure)
+    }
     const weights = F.venueWeights(this.people, this.cars)
     const alone = this.trips(F.journeys(this.people, [], { t, d, plans: new Map() }), 'fastest')
     const anchor = this.cars.length ? F.scoreCandidates(weights, cands, effort(alone))[0]?.cand : null
@@ -762,15 +771,14 @@ export class Engine {
         const travel = sharing.has(person.id) && !this.staysInCar(person) ? 'any' : person.travel
         // Where their own choice can't take them anywhere, the goal decides.
         const choice = choose(ways, goal, travel, crossing) ?? (this.stuck(person) ? choose(ways, goal, 'any', crossing) : null)
-        const air = choice?.parts.reduce((m, p) => m + (p.mode === 'fly' ? p.metres : 0), 0) ?? 0
-        trip = choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, effort: F.effort(choice.seconds, choice.metres - air, air), choice }
+        trip = choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
         solo.set(k, trip)
       }
       return trip
     }
     const together = (person: Person, j: F.Journey<Person>, cand: Cand): Trip | null => {
       const seconds = j.t(cand.key), metres = j.d(cand.key) ?? null
-      return seconds == null ? null : { seconds, metres, cost: this.carCost(person, j, cand), effort: F.effort(seconds, metres ?? seconds * F.PACE_KMH.ground / 3.6) }
+      return seconds == null ? null : { seconds, metres, cost: this.carCost(person, j, cand) }
     }
     const carFlies = (car: F.Car<Person>, cand: Cand) => {
       const k = tkey(car.driver.id, cand.key)
@@ -829,7 +837,7 @@ export class Engine {
           const parts: JourneyPart[] = [{ mode: 'drive', seconds, metres, cost, label: alone || aboard < 2 ? undefined : `Shared car to ${airport(flight.from!)!.name} (${flight.from})` }, ...onward]
           const sum = (f: (p: JourneyPart) => number) => parts.reduce((n, p) => n + f(p), 0)
           const total = { seconds: sum((p) => p.seconds), metres: sum((p) => p.metres), cost: sum((p) => p.cost ?? 0) }
-          trips.set(m.id, { ...total, effort: F.effort(total.seconds, total.metres - flight.metres, flight.metres), choice: { ...lead.choice, ...total, parts } })
+          trips.set(m.id, { ...total, choice: { ...lead.choice, ...total, parts } })
         }
       }
     }

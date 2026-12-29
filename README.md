@@ -17,11 +17,10 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
    drive time from every person to every spot from the public [OSRM](https://project-osrm.org)
    server, in a handful of table requests. Spots far from any road (sea, moorland) are dropped.
 3. **Fairness score (runs in the browser).** What a journey asks of someone is half its time and half its distance,
-   with a mile by air counted as a tenth of a mile by road (`effort` in `src/lib/fairness.ts`). It is multiplied by
-   their weight: sliding towards *travel less* makes it count up to 4× as much; *travel more* down to ¼. A spot's score
-   is the root mean square across the group, and the lowest wins. Harder journeys count for more, which keeps things
-   even, but every journey counts, so nobody is sent further just to match the longest one. Because this uses cached
-   times, moving any slider updates the result instantly with no network calls.
+   and a mile counts the same by air as by road (`effort` in `src/lib/fairness.ts`). It is multiplied by their weight:
+   sliding towards *travel less* makes it count up to 4× as much; *travel more* down to ¼. A spot's score is three
+   quarters the hardest journey and one quarter the average, and the lowest wins. So everyone travels about equally, but
+   nobody is sent far out of their way to save someone else a few minutes. Because this uses cached times, moving any slider updates the result instantly with no network calls.
 4. **Sharpening.** Once things settle, a finer grid is fetched around the winner.
 5. **Fair zone.** Every spot scoring within about 4% (or 3 minutes) of the best is fitted with an
    ellipse, drawn as a circle or oval depending on how the good spots spread.

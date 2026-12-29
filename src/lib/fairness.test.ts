@@ -20,7 +20,7 @@ assert.strictEqual(best.cand.key, 'k5', 'equal weights meet in the middle');
 // Person 1 should travel less: the point moves towards them.
 people[0].w = -100;
 best = F.scoreCandidates(people, cands, time)[0];
-assert.strictEqual(best.cand.key, 'k1', 'travel-less person gets a much shorter drive');
+assert.strictEqual(best.cand.key, 'k2', 'travel-less person gets a shorter drive (4x weight -> 2 vs 8)');
 
 // Missing data excludes a candidate.
 const partial = F.scoreCandidates(people, cands, (p, k) => (k === 'k2' ? null : time(p, k)));
@@ -36,10 +36,11 @@ assert.ok(g.points.length <= 260 && g.points.length > 50, `grid size ${g.points.
 assert.strictEqual(F.formatDuration(3660), '1 h 1 min');
 })
 
-test('effort balances time and distance, and a mile by air is far less than a mile by road', () => {
+test('effort balances time and distance', () => {
   assert.strictEqual(F.effort(3600, 80000), 3600);
   assert.strictEqual(F.effort(3600, 160000), 5400);
-  assert.strictEqual(F.effort(3600, 0, 800000), 3600);
+  assert.strictEqual(F.effort(3600, 160000, 'time'), 3600);
+  assert.strictEqual(F.effort(3600, 160000, 'distance'), 7200);
 })
 
 test('nobody is sent further just to match the longest journey', () => {
@@ -181,4 +182,10 @@ test('a full car is planned quickly enough to follow a slider', () => {
   const ms = performance.now() - from;
   console.log(`full car: ${Math.round(ms)} ms`);
   assert.ok(ms < 1000);
+})
+
+test('the group meets where journeys are even, though a place near most of them would mean less travel in all', () => {
+  const people = [1, 2, 3, 4].map((id) => ({ id, w: 0 }));
+  const effort = (id, key) => (key === 'even' ? 5 : id === 1 ? 10 : 2) * 3600;
+  assert.strictEqual(F.scoreCandidates(people, [{ key: 'near most' }, { key: 'even' }], effort)[0].cand.key, 'even');
 })

@@ -75,18 +75,26 @@ async function carAnd(far: [string, number, number], w: number, setUp?: (engine:
 }
 const palma: [string, number, number] = ['Pat', 39.57, 2.65]
 
-test('a car group is not dragged across the country for one person flying in', async () => {
+test('with everyone equal, a car group and someone far away meet part way, on even journeys', async () => {
   const { result, of } = await carAnd(palma, 0)
+  for (const name of ['Dee', 'Pat']) expect(modes(of(name))).toContain('fly')
+  expect(result.point.lat).toBeGreaterThan(41)
+  expect(result.point.lat).toBeLessThan(50)
+  expect(result.longest - result.shortest).toBeLessThan(2.5 * 3600)
+}, 30000)
+
+test('someone set to travel much more comes to the car group', async () => {
+  const { of } = await carAnd(palma, 100)
   expect(modes(of('Pat'))).toContain('fly')
-  expect(of('Dee').car!.driving).toBe(true)
-  expect(modes(of('Dee'))).toEqual([])
-  for (const name of ['Dee', 'Ed', 'Flo']) expect(of(name).seconds).toBeLessThan(3.5 * 3600)
-  expect(result.point.lng).toBeLessThan(-1)
+  for (const name of ['Dee', 'Ed', 'Flo']) {
+    expect(modes(of(name))).toEqual([])
+    expect(of(name).seconds).toBeLessThan(3.5 * 3600)
+  }
 }, 30000)
 
 test('someone set to travel much less brings a car group abroad, sharing the way to the airport', async () => {
   const { result, ids, of } = await carAnd(palma, -100)
-  expect(distanceKm(result.point, { lat: 39.57, lng: 2.65 })).toBeLessThan(100)
+  expect(distanceKm(result.point, { lat: 39.57, lng: 2.65 })).toBeLessThan(250)
   for (const name of ['Dee', 'Ed', 'Flo']) expect(modes(of(name))).toContain('fly')
   // Ed is on Dee's way to the airport.
   expect(of('Dee').parts![0].label).toMatch(/^Shared car to/)
@@ -96,9 +104,13 @@ test('someone set to travel much less brings a car group abroad, sharing the way
 }, 30000)
 
 test('people who fly in together split one hire car', async () => {
-  // Deep in Spain, a long way from any airport, and trains are down: the only way on is to hire a car.
+  // Nobody may meet at an airport itself, and trains are down: the only way on is to hire a car.
   trains.down = true
-  const { of } = await carAnd(['Pat', 38.99, -3.93], -100)
+  const { of } = await carAnd(palma, -100, (engine) => {
+    const inner = engine as unknown as { landmarks(area: LatLng[]): { key: string; venue?: false }[] }
+    const landmarks = inner.landmarks.bind(engine)
+    inner.landmarks = (area) => landmarks(area).map((c) => (c.key.startsWith('a:') ? { ...c, venue: false } : c))
+  })
   trains.down = false
   const last = of('Dee').parts!.at(-1)!
   expect(last.hire).toBe(true)
@@ -127,3 +139,19 @@ test('when public transport times are down, people are told and still get a resu
   expect(status).toMatchObject({ kind: 'error', message: expect.stringContaining('Public transport') })
   expect(of('Ann').unmet).toBe('transit')
 }, 15000)
+
+test('the meeting place can go by time alone or distance alone', async () => {
+  const { engine } = await meet([['Ann', 51.5, -0.13], ['Bo', 39.57, 2.65]])
+  const score = async (measure: 'time' | 'distance') => {
+    engine.setMeasure(measure)
+    await new Promise((r) => setTimeout(r, 1500))
+    await vi.waitFor(() => expect(engine.getSnapshot().status.kind).toBe('idle'), { timeout: 8000 })
+    const { people } = engine.getSnapshot().result!
+    // Three quarters the longest, one quarter the average.
+    const blend = (v: number[]) => 0.75 * Math.max(...v) + 0.25 * (v.reduce((a, b) => a + b) / v.length)
+    return { seconds: blend(people.map((p) => p.seconds)), metres: blend(people.map((p) => p.metres!)) }
+  }
+  const time = await score('time'), distance = await score('distance')
+  expect(time.seconds).toBeLessThan(distance.seconds)
+  expect(distance.metres).toBeLessThan(time.metres * 0.7)
+}, 30000)

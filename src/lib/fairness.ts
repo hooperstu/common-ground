@@ -106,30 +106,38 @@ export function fineGrid(center: LatLng, coarseSpacing: number) {
   return latticePoints(box, spacing, 'f');
 }
 
-/** Speeds that turn distance into time, so the two can be added up. A mile by air is far less trouble than a mile by road. */
-export const PACE_KMH = { ground: 80, air: 800 };
+/** Turns distance into time, so the two can be added up. A mile counts the same by air as by road. */
+export const PACE_KMH = 80;
 
-/** What a journey asks of someone, in seconds: half its time, half its distance at an ordinary pace. */
-export function effort(seconds: number, groundMetres: number, airMetres = 0): number {
-  return (seconds + (groundMetres / PACE_KMH.ground + airMetres / PACE_KMH.air) * 3.6) / 2;
+/** What is evened out between people. 'balance' is half time, half distance. */
+export type Measure = 'time' | 'distance' | 'balance';
+
+/** What a journey asks of someone, always in seconds: distance is turned into time at an ordinary pace. */
+export function effort(seconds: number, metres: number, measure: Measure = 'balance'): number {
+  const paced = (metres / PACE_KMH) * 3.6;
+  return measure === 'time' ? seconds : measure === 'distance' ? paced : (seconds + paced) / 2;
 }
 
+/** How much the hardest journey counts, against the average one. The rest stops people going far out of their way for a small gain. */
+const EVENNESS = 0.75;
+
 // people: [{id, w}], candidates: [{key, ...}], getEffort(personId, key) -> seconds of effort or null/undefined.
-// The score is the root mean square of everyone's weighted effort. The harder someone's journey, the more it counts,
-// which keeps things even; but every journey counts, so nobody is sent further unless it really helps someone else.
+// The lowest score wins, and mostly follows the hardest journey, so everyone travels about equally.
 export function scoreCandidates<C extends { key: string }>(people: Weighted[], candidates: C[], getEffort: (id: number, key: string) => Seconds): Scored<C>[] {
   const mult = people.map((p) => weightMultiplier(p.w));
   const scored: Scored<C>[] = [];
   for (const c of candidates) {
-    let sum = 0, ok = true;
+    let max = 0, sum = 0, ok = true;
     const efforts = new Array<number>(people.length);
     for (let i = 0; i < people.length; i++) {
       const e = getEffort(people[i].id, c.key);
       if (e == null || !isFinite(e)) { ok = false; break; }
       efforts[i] = e;
-      sum += (e * mult[i]) ** 2;
+      const cost = e * mult[i];
+      max = Math.max(max, cost);
+      sum += cost;
     }
-    if (ok) scored.push({ cand: c, efforts, score: Math.sqrt(sum / people.length) });
+    if (ok) scored.push({ cand: c, efforts, score: EVENNESS * max + (1 - EVENNESS) * (sum / people.length) });
   }
   scored.sort((a, b) => a.score - b.score);
   return scored;
