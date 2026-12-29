@@ -84,8 +84,7 @@ test('a car with several stops costs the group its fuel once', async () => {
   const result = await settled(engine)
   const by = (id: number) => result.people.find((p) => p.person.id === id)!
   expect(by(dee.id).car!.stops).toBe(2)
-  // The later they join, the less they pay.
-  expect(by(flo.id).cost!).toBeLessThan(by(ed.id).cost!)
+  expect(by(flo.id).cost!).toBeCloseTo(by(ed.id).cost!)
   const car = by(dee.id).cost! + by(ed.id).cost! + by(flo.id).cost!
   expect(car).toBeCloseTo((by(dee.id).metres! / 1000) * 0.097)
   expect(by(gus.id).car).toBeNull()
