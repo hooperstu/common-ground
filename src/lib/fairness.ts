@@ -29,8 +29,6 @@ export type Journey<P extends Rider = Rider> = {
   stop?: number
   /** Seconds they drive themselves to that stop. */
   own?: Seconds
-  /** And metres. */
-  ownMetres?: Seconds
 }
 export type Zone = { center: LatLng; rx: number; ry: number; angle: number; polygon: [number, number][]; tolSeconds: number; count: number }
 type Box = { s: number; n: number; w: number; e: number }
@@ -381,7 +379,7 @@ export function journeys<P extends Rider & LatLng>(people: P[], cars: Car<P>[], 
       const node = path[stop + 1], home = homeNode(m);
       const own = hop(opts.t, home, node);
       const tt = sum(own, restT[stop + 1]), dd = sum(hop(opts.d, home, node), restD[stop + 1]);
-      fn.set(m.id, { t: (k) => sum(tt, opts.t(last.oid, k)), d: (k) => sum(dd, opts.d(last.oid, k)), car, plan, stop, own, ownMetres: hop(opts.d, home, node) });
+      fn.set(m.id, { t: (k) => sum(tt, opts.t(last.oid, k)), d: (k) => sum(dd, opts.d(last.oid, k)), car, plan, stop, own });
     }
   }
   return fn;

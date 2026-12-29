@@ -64,7 +64,6 @@ test('one driver can have many passengers, each joining at their own stop on the
   assert.strictEqual(j.get(3).t('s120'), (10 + 90) * 60);
   assert.strictEqual(j.get(2).t('s120'), (10 + 30) * 60, 'no backtracking');
   assert.deepStrictEqual([j.get(1).stop, j.get(3).stop, j.get(2).stop], [-1, 0, 1]);
-  assert.deepStrictEqual([1, 2, 3].map((id) => j.get(id).ownMetres / 60), [0, 10, 10]);
 })
 
 test('the choice is on the person collected: one from home, one at a stop, in the same car', () => {
