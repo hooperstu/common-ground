@@ -4,19 +4,31 @@ export type LatLng = { lat: number; lng: number }
 export type Candidate = LatLng & { key: string; spacing: number }
 export type Scored<C = Candidate> = { cand: C; times: number[]; score: number }
 export type Weighted = { id: number; w: number }
+/** How a passenger joins their driver: collected from home, or at a stop on the car's way. */
 export type CarMode = 'home' | 'meet'
 /** What lift sharing needs to know about a person. */
 export type Rider = { id: number; ride: number | null; carMode: CarMode }
-export type Car<P extends Rider = Rider> = { driver: P; passengers: P[]; mode: CarMode }
+export type Car<P extends Rider = Rider> = { driver: P; passengers: P[] }
 export type OriginId = number | string
-export type Pickup = LatLng & { key: string; originId: string }
 export type Seconds = number | null | undefined
+/** Seconds or metres from an origin to a place. */
+export type Lookup = (origin: OriginId, key: string) => Seconds
+/** A place a car goes: `oid` finds the drives from it, `key` the drives to it. */
+export type Node = LatLng & { oid: OriginId; key: string }
+export type Spot = LatLng & { key: string; snapped?: [number, number] | null }
+/** Where passengers join a car. Fixed stops are somebody's home. */
+export type Stop = { node: Node; fixed: boolean; riders: number[] }
+/** A car's stops, in driving order. */
+export type CarPlan = { stops: Stop[] }
 export type Journey<P extends Rider = Rider> = {
   t: (key: string) => Seconds
   d: (key: string) => Seconds
   car: Car<P> | null
-  order?: P[]
-  pickup?: { key: string; originId: string }
+  plan?: CarPlan
+  /** Which stop they join at; -1 for the driver. */
+  stop?: number
+  /** Seconds they drive themselves to that stop. */
+  own?: Seconds
 }
 export type Zone = { center: LatLng; rx: number; ry: number; angle: number; polygon: [number, number][]; tolSeconds: number; count: number }
 type Box = { s: number; n: number; w: number; e: number }
@@ -178,59 +190,142 @@ export function formatMiles(metres: Seconds): string {
 
 
 // ---------- Lift sharing ----------
-// people: [{id, ride (driver id or null), carMode ('home'|'meet')}]. Returns cars with at least one passenger.
+// The link lives on the person being collected: ride = their driver's id, carMode = how they join
+// ('home' = collected from their door, 'meet' = they drive to a stop on the car's way).
+// So one driver can have any number of passengers, each joining at their own stop.
+
+// Two stops of one car closer than this (seconds of driving) become a single stop.
+export const MERGE_SECONDS = 600;
+
+// people: [{id, ride, carMode}]. Returns cars with at least one passenger.
 export function buildCars<P extends Rider>(people: P[]): Car<P>[] {
   const byId = new Map(people.map((p) => [p.id, p]));
   const cars = new Map<number, Car<P>>();
   for (const p of people) {
     const d = p.ride != null ? byId.get(p.ride) : null;
     if (!d || d === p || d.ride != null) continue;
-    if (!cars.has(d.id)) cars.set(d.id, { driver: d, passengers: [], mode: d.carMode === 'meet' ? 'meet' : 'home' });
+    if (!cars.has(d.id)) cars.set(d.id, { driver: d, passengers: [] });
     cars.get(d.id)!.passengers.push(p);
   }
   return [...cars.values()];
 }
 
-// Home pickup order: driver collects the nearest passenger next. pp(a, b) = seconds from a's home to b's home.
-export function pickupOrder<P extends Rider>(car: Car<P>, pp: (a: number, b: number) => Seconds): P[] {
-  const left = car.passengers.slice();
-  const order = [car.driver];
-  while (left.length) {
-    const from = order[order.length - 1];
-    let bi = 0, bt = Infinity;
-    left.forEach((q, i) => { const t = pp(from.id, q.id); if (t != null && t < bt) { bt = t; bi = i; } });
-    order.push(left.splice(bi, 1)[0]);
-  }
-  return order;
-}
-
-// Rough drive time between two points from straight-line distance (for choosing meet points only).
+// Rough drive time between two points from straight-line distance, used only until real times arrive.
 export function roughSeconds(a: LatLng, b: LatLng): number {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return (2 * 6371 * Math.asin(Math.sqrt(x)) * 1.25 / 75) * 3600;
 }
 
-// Meet point for a car: keeps the longest drive to it short, leaning slightly towards the venue.
-// t(originId, key) = seconds; toward (optional) = {lat, lng} of the likely venue.
-export function choosePickup<C extends { key: string }>(members: { id: number; w?: number }[], candidates: C[], t: (id: number, key: string) => Seconds, toward?: LatLng | null): C | null {
-  let best: C | null = null, bestScore = Infinity;
-  for (const c of candidates) {
-    let max = 0, sum = 0, ok = true;
-    for (const m of members) {
-      const raw = t(m.id, c.key);
-      if (raw == null) { ok = false; break; }
-      // Each person's own slider shapes only their drive to the meet point.
-      const v = raw * weightMultiplier(m.w);
-      if (v > max) max = v;
-      sum += v;
+// Places a car can go are "nodes": {oid, key, lat, lng}. t(oid, key) is the drive time from one to another.
+export const homeKey = (p: LatLng) => `h:${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+export const homeNode = (p: LatLng & { id: number }): Node => ({ oid: p.id, key: homeKey(p), lat: p.lat, lng: p.lng });
+export function spotNode(c: Spot): Node {
+  const ll = c.snapped ?? [c.lat, c.lng];
+  return { oid: `x:${c.key}`, key: c.key, lat: ll[0], lng: ll[1] };
+}
+
+// Plan one car's stops on the way to a venue.
+// car: from buildCars; spots: candidate meet points; venue: node; t(oid, key) -> seconds or null.
+// Returns {stops: [{node, fixed, riders: [ids]}]} in driving order, or null if someone cannot be placed.
+// fixed stops are somebody's home and never move.
+export function planCar<P extends Rider & Weighted & LatLng>(car: Car<P>, spots: Spot[], venue: Node, t: Lookup): CarPlan | null {
+  type Joiner = { q: P; home: Node; w: number; direct: number };
+  const start = homeNode(car.driver);
+  const direct = t(start.oid, venue.key), rough = roughSeconds(start, venue);
+  const scale = direct != null && direct > 0 && rough > 0 ? Math.min(2, Math.max(0.5, direct / rough)) : 1;
+  // Real drive time if known, else the same road the other way, else an estimate.
+  const est = (a: Node, b: Node): number => {
+    if (a.key === b.key) return 0;
+    const v = t(a.oid, b.key);
+    if (v != null) return v;
+    const back = t(b.oid, a.key);
+    return back != null ? back : roughSeconds(a, b) * scale;
+  };
+  const nodes = spots.map(spotNode);
+  const toVenue = nodes.map((n) => est(n, venue));
+  const driverWeight = weightMultiplier(car.driver.w);
+  const riders = new Map(car.passengers.map((q): [number, Joiner] => [q.id, { q, home: homeNode(q), w: weightMultiplier(q.w), direct: est(homeNode(q), venue) }]));
+  // A passenger's own drive to a stop.
+  const drive = (r: Joiner, node: Node): Seconds => (r.home.key === node.key ? 0 : t(r.home.oid, node.key));
+
+  // What joining at a place costs the passenger: their own drive (shaped by their slider), plus half of
+  // any time their whole trip gains over going straight there, which is what stops them backtracking.
+  const joinCost = (r: Joiner, node: Node, onward: number) => {
+    const own = drive(r, node);
+    if (own == null) return Infinity;
+    return own * r.w + 0.5 * Math.max(0, own + onward - r.direct);
+  };
+
+  let stops: Stop[] = [];
+  const at = (i: number) => (i < 0 ? start : i < stops.length ? stops[i].node : venue);
+  const cheapestSlot = (node: Node) => {
+    let best = { i: 0, add: Infinity };
+    for (let i = 0; i <= stops.length; i++) {
+      const add = est(at(i - 1), node) + est(node, at(i)) - est(at(i - 1), at(i));
+      if (add < best.add) best = { i, add };
     }
-    if (!ok) continue;
-    // Stay near the people being picked up; leaning towards the venue only breaks near-ties.
-    const sc = max + 0.2 * sum + (toward ? 0.25 * roughSeconds(c as C & LatLng, toward) : 0);
-    if (sc < bestScore) { bestScore = sc; best = c; }
+    return best;
+  };
+  const place = (r: Joiner) => {
+    if (r.q.carMode !== 'meet') {
+      stops.splice(cheapestSlot(r.home).i, 0, { node: r.home, fixed: true, riders: [r.q.id] });
+      return true;
+    }
+    let best: { i: number; node: Node } | null = null, bestCost = Infinity;
+    for (let k = 0; k < nodes.length; k++) {
+      const own = joinCost(r, nodes[k], toVenue[k]);
+      if (own >= bestCost) continue;
+      const slot = cheapestSlot(nodes[k]);
+      const cost = own + driverWeight * slot.add;
+      if (cost < bestCost) { bestCost = cost; best = { i: slot.i, node: nodes[k] }; }
+    }
+    if (!best) return false;
+    stops.splice(best.i, 0, { node: best.node, fixed: false, riders: [r.q.id] });
+    return true;
+  };
+
+  // Door pickups first, as they cannot move; then whoever is furthest from the venue.
+  const queue = [...riders.values()].sort((a, b) =>
+    (Number(a.q.carMode === 'meet') - Number(b.q.carMode === 'meet')) || (b.direct - a.direct));
+  for (const r of queue) if (!place(r)) return null;
+  // Now everyone's stop is known, let each person try again around the others.
+  if (queue.length > 1) {
+    for (const r of queue) {
+      stops = stops.filter((s) => s.riders[0] !== r.q.id);
+      place(r);
+    }
   }
-  return best;
+
+  // Merge neighbouring stops that are very close, starting from the driver's own door.
+  const route: Stop[] = [{ node: start, fixed: true, riders: [] }, ...stops];
+  for (let i = 0; i + 1 < route.length;) {
+    const a = route[i], b = route[i + 1];
+    const merged = mergeStops(a, b, i > 0 ? route[i - 1].node : start, i + 2 < route.length ? route[i + 2].node : venue);
+    if (merged) { route.splice(i, 2, merged); i = Math.max(0, i - 1); } else i++;
+  }
+  return { stops: route.filter((s) => s.riders.length) };
+
+  function mergeStops(a: Stop, b: Stop, prev: Node, next: Node): Stop | null {
+    const all = [...a.riders, ...b.riders];
+    if (a.node.key === b.node.key) return { node: a.node, fixed: a.fixed || b.fixed, riders: all };
+    if ((a.fixed && b.fixed) || est(a.node, b.node) > MERGE_SECONDS) return null;
+    const movers = [a, b].filter((s) => !s.fixed).flatMap((s) => s.riders.map((id) => ({ r: riders.get(id)!, from: s.node })));
+    const fixed = a.fixed ? a.node : b.fixed ? b.node : null;
+    let best: Node | null = null, bestCost = Infinity;
+    for (const node of fixed ? [fixed] : nodes) {
+      const onward = est(node, venue);
+      let cost = driverWeight * (est(prev, node) + est(node, next));
+      for (const m of movers) {
+        // Sharing a stop must not send anyone much further than their own stop would have.
+        const own = drive(m.r, node);
+        if (own == null || own > (drive(m.r, m.from) ?? 0) + MERGE_SECONDS) { cost = Infinity; break; }
+        cost += joinCost(m.r, node, onward);
+      }
+      if (cost < bestCost) { bestCost = cost; best = node; }
+    }
+    return best && { node: best, fixed: !!fixed, riders: all };
+  }
 }
 
 // Weights used to pick the venue: everyone in a car shares the driver's slider, so a
@@ -241,38 +336,37 @@ export function venueWeights<P extends Rider & Weighted>(people: P[], cars: Car<
   return people.map((p) => ({ id: p.id, w: w.get(p.id)! }));
 }
 
-// Build per-person journey lookups: seconds and metres to any candidate, by car or alone.
-// opts: t(originId, key), d(originId, key), pp(a, b), ppd(a, b), pickups: Map driverId -> {key, originId}.
-export function journeys<P extends Rider>(people: P[], cars: Car<P>[], opts: {
-  t: (o: OriginId, key: string) => Seconds; d: (o: OriginId, key: string) => Seconds
-  pp: (a: number, b: number) => Seconds; ppd: (a: number, b: number) => Seconds
-  pickups: Map<number, { key: string; originId: string }>
+// Per-person journey lookups: Map id -> {t(key), d(key), car, plan, stop (index), own (seconds driven to the stop)}.
+// opts: t(oid, key), d(oid, key), plans: Map driverId -> plan from planCar; solo: another way to work out
+// the journey of someone who isn't in a shared car.
+export function journeys<P extends Rider & LatLng>(people: P[], cars: Car<P>[], opts: {
+  t: Lookup; d: Lookup; plans: Map<number, CarPlan>
+  solo?: (p: P) => Pick<Journey<P>, 't' | 'd'>
 }): Map<number, Journey<P>> {
   const fn = new Map<number, Journey<P>>();
   const sum = (a: Seconds, b: Seconds): Seconds => (a == null || b == null ? null : a + b);
+  const hop = (f: Lookup, a: Node, b: Node): Seconds => (a.key === b.key ? 0 : f(a.oid, b.key));
   for (const p of people) {
-    fn.set(p.id, { t: (k) => opts.t(p.id, k), d: (k) => opts.d(p.id, k), car: null });
+    fn.set(p.id, { ...(opts.solo?.(p) ?? { t: (k: string) => opts.t(p.id, k), d: (k: string) => opts.d(p.id, k) }), car: null });
   }
   for (const car of cars) {
-    if (car.mode === 'home') {
-      const order = pickupOrder(car, opts.pp);
-      const last = order[order.length - 1];
-      for (let i = 0; i < order.length; i++) {
-        let tt: Seconds = 0, dd: Seconds = 0;
-        for (let j = i; j < order.length - 1; j++) {
-          tt = sum(tt, opts.pp(order[j].id, order[j + 1].id));
-          dd = sum(dd, opts.ppd(order[j].id, order[j + 1].id));
-        }
-        const tt0 = tt, dd0 = dd;
-        fn.set(order[i].id, { t: (k) => sum(tt0, opts.t(last.id, k)), d: (k) => sum(dd0, opts.d(last.id, k)), car, order });
-      }
-    } else {
-      const pk = opts.pickups.get(car.driver.id);
-      for (const m of [car.driver, ...car.passengers]) {
-        if (!pk) { fn.set(m.id, { t: () => null, d: () => null, car }); continue; }
-        const tm = opts.t(m.id, pk.key), dm = opts.d(m.id, pk.key);
-        fn.set(m.id, { t: (k) => sum(tm, opts.t(pk.originId, k)), d: (k) => sum(dm, opts.d(pk.originId, k)), car, pickup: pk });
-      }
+    const plan = opts.plans.get(car.driver.id);
+    const members = [car.driver, ...car.passengers];
+    if (!plan) { for (const m of members) fn.set(m.id, { t: () => null, d: () => null, car }); continue; }
+    const path = [homeNode(car.driver), ...plan.stops.map((s) => s.node)];
+    const last = path[path.length - 1];
+    // Driving left from each point of the path to the last stop.
+    const restT: Seconds[] = [0], restD: Seconds[] = [0];
+    for (let i = path.length - 2; i >= 0; i--) {
+      restT.unshift(sum(hop(opts.t, path[i], path[i + 1]), restT[0]));
+      restD.unshift(sum(hop(opts.d, path[i], path[i + 1]), restD[0]));
+    }
+    for (const m of members) {
+      const stop = m === car.driver ? -1 : plan.stops.findIndex((s) => s.riders.includes(m.id));
+      const node = path[stop + 1], home = homeNode(m);
+      const own = hop(opts.t, home, node);
+      const tt = sum(own, restT[stop + 1]), dd = sum(hop(opts.d, home, node), restD[stop + 1]);
+      fn.set(m.id, { t: (k) => sum(tt, opts.t(last.oid, k)), d: (k) => sum(dd, opts.d(last.oid, k)), car, plan, stop, own });
     }
   }
   return fn;

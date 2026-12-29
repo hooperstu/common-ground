@@ -3,7 +3,12 @@ import type { CarMode } from './fairness'
 /** One person in a saved list or share link: name, label, lat, lng, slider, driver's index or -1, 'm' or 'h'. */
 type Row = [name: string, label: string, lat: number, lng: number, w: number, ride: number, mode: 'm' | 'h']
 /** The format first shared as #d= links. Links people already have must keep opening, so only ever add to it. */
-export type Saved = { a: number; p: Row[] }
+export type Saved = {
+  /** From 2, the last item of a row is how that person joins their driver. Before, it was how a driver collected everyone. */
+  v: 2
+  a: number
+  p: Row[]
+}
 export type SavedPerson = { name: string; label: string; lat: number; lng: number; w: number; carMode: CarMode; ride: number | null }
 
 const STORE_KEY = 'common-ground:v1'
@@ -22,6 +27,11 @@ export function readSaved(data: any, max: number): { alpha: number; people: Save
     carMode: mode === 'm' ? 'meet' : 'home',
     ride: place.get(ride) ?? null,
   }))
+  // Older lists kept the choice on the driver: hand it to each of their passengers.
+  if (!(Number(data.v) >= 2)) {
+    const modes = people.map((p) => p.carMode)
+    for (const p of people) p.carMode = p.ride == null ? 'home' : modes[p.ride]
+  }
   const asked = people.map((p) => p.ride)
   people.forEach((p, i) => { if (p.ride === i || (p.ride != null && asked[p.ride] != null && asked[p.ride] !== p.ride)) p.ride = null })
   return { alpha: Math.min(1, Math.max(0, a / 100)), people }

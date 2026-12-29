@@ -25,11 +25,11 @@ export type Person = F.LatLng & {
   color: string
   /** The driver's id when riding in someone else's car. */
   ride: number | null
-  /** How this person collects passengers, when they have any. */
+  /** How this person joins the car they ride in. */
   carMode: F.CarMode
 }
 
-/** One line on the map: a solo journey, a shared car, a drive to a meet point, or a flight. Coordinates are [lng, lat]. */
+/** One line on the map: a solo journey, a stretch of a shared car's trip, a drive to a stop, or a flight. Coordinates are [lng, lat]. */
 export type Leg = {
   id: string
   mode: TravelMode
@@ -39,7 +39,7 @@ export type Leg = {
   coords: [number, number][]
   /** False until the real route has arrived: `coords` is then a straight line. */
   exact: boolean
-  /** A drive to a car's meet point, before the shared leg. */
+  /** Someone's own drive to the stop where they join a car. */
   toMeetPoint: boolean
 }
 
@@ -51,7 +51,18 @@ export type PersonResult = {
   /** The route on the map is the real one. */
   exact: boolean
   /** Who they share a car with. */
-  car: { driving: boolean; with: string[]; meetPoint: boolean } | null
+  car: {
+    driving: boolean
+    with: string[]
+    /** They drive themselves to a stop. */
+    meetPoint: boolean
+    /** How many stops the car makes. */
+    stops: number
+    /** Which stop they join at, from 1; null for the driver. */
+    stop: number | null
+    /** Seconds they drive to reach that stop. */
+    ownSeconds: number
+  } | null
   /** Stages of a journey that isn't one drive. */
   parts?: JourneyPart[]
 }
@@ -67,8 +78,8 @@ export type Result = {
   cars: number | null
   people: PersonResult[]
   legs: Leg[]
-  /** Every pick-up point on the map. One car can have several. */
-  meetPoints: (F.LatLng & { id: string; driver: Person; people: Person[] })[]
+  /** Every stop somebody drives to. One car can have several: `stop` counts all its stops from 1. `people` join there. */
+  meetPoints: (F.LatLng & { id: string; driver: Person; people: Person[]; stop: number; stops: number })[]
 }
 
 export type Status = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; message: string }
@@ -82,7 +93,8 @@ export type Snapshot = {
   result: Result | null
 }
 
-type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null }
+type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
+type CarPlan = F.CarPlan & { sig: string }
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
 const tkey = (origin: F.OriginId, cand: string) => `${origin}|${cand}`
@@ -104,13 +116,15 @@ export class Engine {
   private zone: F.Zone | null = null
   private routes = new Map<string, { coords: [number, number][]; via: string }>()
   private places = new Map<string, { town: string; area: string }>()
-  /** Home-to-home drives, `a>b`. */
-  private homes = new Map<string, { t: number | null; d: number | null }>()
   private cars: F.Car<Person>[] = []
-  /** Meet points shown on the map, by driver. */
-  private pickups = new Map<number, F.Pickup>()
-  /** Neutral meet points used to choose the venue. */
-  private venuePickups = new Map<number, F.Pickup>()
+  /** Each car's stops as shown on the map, by driver. */
+  private plans = new Map<number, CarPlan>()
+  /** Neutral stops used to choose the venue. */
+  private venuePlans = new Map<number, CarPlan>()
+  /** Stops and venues whose onward drive times are needed. */
+  private hubs = new Map<F.OriginId, F.Node>()
+  /** The sync in progress, or 0. */
+  private syncing = 0
   private journeys = new Map<number, F.Journey<Person>>()
   private syncGen = 0
   private routeGen = 0
@@ -149,6 +163,7 @@ export class Engine {
   saved(): Saved {
     const index = new Map(this.people.map((p, i) => [p.id, i]))
     return {
+      v: 2,
       a: Math.round(this.alpha * 100),
       p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h']),
     }
@@ -221,8 +236,8 @@ export class Engine {
   clear() {
     this.people = []
     this.selected = null
-    this.times.clear(); this.dists.clear(); this.candidates.clear(); this.homes.clear()
-    this.pickups.clear(); this.venuePickups.clear()
+    this.times.clear(); this.dists.clear(); this.candidates.clear()
+    this.plans.clear(); this.venuePlans.clear(); this.hubs.clear()
     this.coarseSpacing = null
     this.fineGroups = []
     this.peopleChanged()
@@ -239,7 +254,6 @@ export class Engine {
 
   private forget(id: number) {
     for (const k of [...this.times.keys()]) if (k.startsWith(`${id}|`)) { this.times.delete(k); this.dists.delete(k) }
-    for (const k of [...this.homes.keys()]) if (k.split('>').includes(String(id))) this.homes.delete(k)
   }
 
   private peopleChanged() {
@@ -258,10 +272,14 @@ export class Engine {
 
   /* ---- Travel times --------------------------------------------------- */
 
-  /** People, plus any lift-share meet points. */
+  /** People, plus any lift-share stops and the venues they lead to. */
   private origins(): (F.LatLng & { id: F.OriginId })[] {
-    const points = new Map([...this.pickups.values(), ...this.venuePickups.values()].map((pk) => [pk.originId, pk]))
-    return [...this.people, ...[...points.values()].map((pk) => ({ id: pk.originId, lat: pk.lat, lng: pk.lng }))]
+    return [...this.people, ...[...this.hubs.values()].map((n) => ({ id: n.oid, lat: n.lat, lng: n.lng }))]
+  }
+
+  private timesMissing() {
+    const origins = this.origins()
+    return [...this.candidates.values()].some((c) => c.valid !== false && origins.some((o) => !this.times.has(tkey(o.id, c.key))))
   }
 
   /** Works out which times are missing and fetches them in as few calls as possible. */
@@ -293,17 +311,25 @@ export class Engine {
     }
   }
 
-  /** Home-to-home drive times, needed for lift-share home pickups. */
-  private async fillHomes(gen: number) {
-    const people = this.people
-    const need = this.cars.some((c) => c.mode === 'home') && people.some((a) => people.some((b) => a.id !== b.id && !this.homes.has(`${a.id}>${b.id}`)))
-    if (!need || gen !== this.syncGen) return
-    const table = await driveTable(people, people)
-    if (gen !== this.syncGen) return
-    people.forEach((a, i) => people.forEach((b, j) => {
-      if (i !== j) this.homes.set(`${a.id}>${b.id}`, { t: table.seconds[i][j], d: table.metres?.[i][j] ?? null })
-    }))
-    this.recompute()
+  /** Homes of everyone in a shared car are places a car may need to drive to. */
+  private addHomes() {
+    const homes = new Map(F.buildCars(this.people).flatMap((car) => [car.driver, ...car.passengers]).map((p) => [F.homeKey(p), p]))
+    for (const [k, c] of this.candidates) if (c.home && !homes.has(k)) this.candidates.delete(k)
+    for (const [key, p] of homes) if (!this.candidates.has(key)) this.candidates.set(key, { key, lat: p.lat, lng: p.lng, spacing: 1, fine: true, home: true, valid: true })
+  }
+
+  /** Finer spots around each planned stop, so stops can sit close to the people joining there. */
+  private addStopSpots() {
+    if (this.coarseSpacing == null) return
+    const near = new Map<string, F.Candidate>()
+    for (const plan of [...this.plans.values(), ...this.venuePlans.values()]) for (const stop of plan.stops) {
+      if (!stop.fixed) for (const g of F.fineGrid(stop.node, this.coarseSpacing).points) near.set(g.key, g)
+    }
+    // Cap memory: forget spots around stops that have since moved away.
+    if ([...this.candidates.values()].filter((c) => c.stopOnly).length > 500) {
+      for (const [k, c] of this.candidates) if (c.stopOnly && !near.has(k)) this.candidates.delete(k)
+    }
+    for (const [k, g] of near) if (!this.candidates.has(k)) this.candidates.set(k, { ...g, fine: true, stopOnly: true })
   }
 
   private scheduleSync = debounce(() => void this.sync(), 500)
@@ -314,7 +340,7 @@ export class Engine {
     const grid = F.coarseGrid(this.people)
     if (grid.spacing !== this.coarseSpacing) {
       // The area changed a lot: start a fresh grid.
-      this.candidates.clear(); this.times.clear(); this.dists.clear(); this.pickups.clear(); this.venuePickups.clear()
+      this.candidates.clear(); this.times.clear(); this.dists.clear(); this.plans.clear(); this.venuePlans.clear(); this.hubs.clear()
       this.fineGroups = []
       this.coarseSpacing = grid.spacing
     }
@@ -322,34 +348,34 @@ export class Engine {
     const keep = new Set(grid.points.map((g) => g.key))
     for (const [k, c] of this.candidates) if (!c.fine && !keep.has(k)) this.candidates.delete(k)
     this.addCandidates(grid.points, false)
-    // Finer spots around each lift-share car's members, so meet points can sit close to home.
-    for (const car of F.buildCars(this.people)) {
-      if (car.mode !== 'meet') continue
-      const ms = [car.driver, ...car.passengers]
-      const mid = { lat: ms.reduce((a, m) => a + m.lat, 0) / ms.length, lng: ms.reduce((a, m) => a + m.lng, 0) / ms.length }
-      this.addCandidates(F.fineGrid(mid, Math.max(grid.spacing, 6)).points, true)
-    }
+    this.addHomes()
+    this.syncing = gen
     try {
       this.setStatus({ kind: 'working' })
-      const steps = [
-        () => this.fillMissing([...this.candidates.values()], gen),
-        () => this.fillHomes(gen),
-        async () => this.recompute(),
-        () => this.fillMissing([...this.candidates.values()], gen), // rows for any new meet points
-        () => this.refine(gen),
-      ]
-      for (const step of steps) {
-        await step()
+      // Each pass can move the venue or a stop, which may need a few more travel times.
+      for (let pass = 0; pass < 6; pass++) {
+        await this.fillMissing([...this.candidates.values()], gen)
         if (gen !== this.syncGen) return
+        this.recompute()
+        await this.refine(gen)
+        if (gen !== this.syncGen) return
+        if (pass < 2) this.addStopSpots()
+        if (!this.timesMissing()) break
       }
       if (this.best) this.setStatus({ kind: 'idle' })
     } catch {
       if (gen === this.syncGen) this.setStatus({ kind: 'error', message: 'Routing service busy.' })
+    } finally {
+      if (this.syncing === gen) this.syncing = 0
     }
   }
 
   private addCandidates(points: F.Candidate[], fine: boolean) {
-    for (const g of points) if (!this.candidates.has(g.key)) this.candidates.set(g.key, { ...g, fine })
+    for (const g of points) {
+      const known = this.candidates.get(g.key)
+      if (known) known.stopOnly = false
+      else this.candidates.set(g.key, { ...g, fine })
+    }
   }
 
   /** Adds a finer grid around the best spot, so the answer is sharp, not just grid-sized. */
@@ -384,46 +410,45 @@ export class Engine {
       return
     }
     const all = [...this.candidates.values()]
-    const cands = all.filter((c) => c.valid)
+    const spots = all.filter((c) => c.valid && !c.home)
+    const cands = spots.filter((c) => !c.stopOnly)
     const t = (o: F.OriginId, k: string) => this.times.get(tkey(o, k))
     const d = (o: F.OriginId, k: string) => this.dists.get(tkey(o, k))
     this.cars = F.buildCars(this.people)
-    // Meet points. The venue is chosen using neutral meet points (no sliders), so a passenger's slider
-    // never moves the venue; the meet point actually shown follows each member's own slider.
     const gridReady = all.every((c) => c.valid !== undefined)
-    const anchor = this.cars.some((c) => c.mode === 'meet')
-      ? F.scoreCandidates(this.people.map((p) => ({ id: p.id, w: 0 })), cands, t, 0.75)[0]?.cand : null
-    let needRows = false
-    const pickFor = (old: Map<number, F.Pickup>, weighted: boolean) => {
-      const out = new Map<number, F.Pickup>()
+    const hubs = new Map<F.OriginId, F.Node>()
+    // Plans every car's stops on the way to a venue. While spots are still loading, keeps plans that still apply.
+    const planCars = (old: Map<number, CarPlan>, venue: F.Node | null, weighted: boolean) => {
+      const out = new Map<number, CarPlan>()
+      const plain = (m: Person) => (weighted ? m : { ...m, w: 0 })
       for (const car of this.cars) {
-        if (car.mode !== 'meet') continue
-        const id = car.driver.id
-        if (!gridReady) {
-          const o = old.get(id)
-          if (o) out.set(id, o)
-          continue
-        }
-        const pc = F.choosePickup([car.driver, ...car.passengers].map((m) => ({ id: m.id, w: weighted ? m.w : 0 })), cands, t, anchor)
-        if (!pc) continue
-        const [lat, lng] = pc.snapped ?? [pc.lat, pc.lng]
-        const originId = `x:${pc.key}`
-        out.set(id, { key: pc.key, originId, lat, lng })
-        if (cands.some((c) => !this.times.has(tkey(originId, c.key)))) needRows = true
+        const sig = [car.driver, ...car.passengers].map((m) => `${m.id}${m.carMode}${F.homeKey(m)}`).join('|')
+        const before = old.get(car.driver.id)
+        const plan = gridReady && venue
+          ? F.planCar({ driver: plain(car.driver), passengers: car.passengers.map(plain) }, spots, venue, t)
+          : before?.sig === sig ? before : null
+        if (!plan) continue
+        out.set(car.driver.id, { ...plan, sig })
+        for (const s of plan.stops) if (!s.fixed) hubs.set(s.node.oid, s.node)
+        if (venue && car.passengers.some((q) => q.carMode === 'meet')) hubs.set(venue.oid, venue)
       }
       return out
     }
-    const before = JSON.stringify([[...this.pickups], [...this.venuePickups]])
-    this.venuePickups = pickFor(this.venuePickups, false)
-    this.pickups = pickFor(this.pickups, true)
-    const pickupsChanged = before !== JSON.stringify([[...this.pickups], [...this.venuePickups]])
-    if (needRows && pickupsChanged) this.scheduleSync()
-    const lookups = { t, d, pp: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.t, ppd: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.d }
-    this.journeys = F.journeys(this.people, this.cars, { ...lookups, pickups: this.pickups })
-    const venue = F.journeys(this.people, this.cars, { ...lookups, pickups: this.venuePickups })
+    // The venue is chosen using neutral stops (no sliders), so a passenger's slider never moves the
+    // venue; the stops actually shown lead to that venue and follow each member's own slider.
+    const anchor = this.cars.length ? F.scoreCandidates(this.people.map((p) => ({ id: p.id, w: 0 })), cands, t, 0.75)[0]?.cand : null
+    this.venuePlans = planCars(this.venuePlans, anchor ? F.spotNode(anchor) : null, false)
+    const venue = F.journeys(this.people, this.cars, { t, d, plans: this.venuePlans })
     const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venue.get(id)?.t(key), this.alpha)
+    const stopsBefore = this.stopsKey()
+    this.plans = planCars(this.plans, scored.length ? F.spotNode(scored[0].cand) : null, true)
+    const stopsChanged = stopsBefore !== this.stopsKey()
+    this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.orEstimate(d, (a, b) => F.roughSeconds(a, b) / 3600 * 75000), plans: this.plans })
+    const hubsChanged = [...hubs.keys()].some((k) => !this.hubs.has(k))
+    this.hubs = hubs
+    if (hubsChanged && !this.syncing && this.timesMissing()) this.scheduleSync()
     if (!scored.length) {
-      if (all.length && gridReady && !needRows && !this.waitingForHomes()) this.status = { kind: 'error', message: 'No route found for everyone.' }
+      if (all.length && gridReady && !this.timesMissing()) this.status = { kind: 'error', message: 'No route found for everyone.' }
       // A point from before this change may lack times for a new person: hide it until they arrive.
       this.publish()
       return
@@ -433,14 +458,29 @@ export class Engine {
     this.zone = F.fairZone(scored)
     this.publish()
     this.scheduleRoutes()
-    if (previous !== this.best.cand.key || pickupsChanged) {
+    if (previous !== this.best.cand.key || stopsChanged) {
       this.scheduleRefine()
       this.schedulePlace()
     }
   }
 
-  private waitingForHomes() {
-    return this.cars.some((c) => c.mode === 'home' && c.passengers.some((p) => !this.homes.has(`${c.driver.id}>${p.id}`)))
+  private stopsKey() {
+    return JSON.stringify([...this.plans].map(([id, plan]) => [id, plan.stops.map((s) => [s.node.key, s.riders])]))
+  }
+
+  /** Until a new stop's real figures arrive: the same road the other way, or a rough estimate. */
+  private orEstimate(real: F.Lookup, rough: (a: F.LatLng, b: F.LatLng) => number): F.Lookup {
+    const people = new Map<F.OriginId, Person>(this.people.map((p) => [p.id, p]))
+    return (oid, key) => {
+      const found = real(oid, key)
+      if (found !== undefined) return found
+      const person = people.get(oid)
+      const spot = String(oid).slice(2)
+      const back = real(`x:${key}`, person ? F.homeKey(person) : spot)
+      if (back != null) return back
+      const from = person ?? this.hubs.get(oid) ?? this.candidates.get(spot), to = this.candidates.get(key)
+      return from && to ? rough(from, to) : null
+    }
   }
 
   private point(): F.LatLng {
@@ -456,19 +496,27 @@ export class Engine {
     const out: LegPlan[] = []
     const inCar = new Set<number>()
     for (const car of this.cars) {
-      const members = [car.driver, ...car.passengers]
-      const ids = members.map((m) => m.id)
-      const shared = { id: `car${car.driver.id}`, mode: 'drive' as const, people: ids, main: true, toMeetPoint: false }
-      if (car.mode === 'home') {
-        const order = this.journeys.get(car.driver.id)?.order ?? members
-        out.push({ ...shared, points: [...order, venue] })
-      } else {
-        const pk = this.pickups.get(car.driver.id)
-        if (!pk) continue
-        for (const m of members) out.push({ id: `to${m.id}`, mode: 'drive', people: [m.id], points: [m, pk], main: false, toMeetPoint: true })
-        out.push({ ...shared, points: [pk, venue] })
+      const plan = this.plans.get(car.driver.id)
+      if (!plan) continue
+      const aboard = [car.driver.id]
+      let from: F.LatLng = car.driver
+      // One line per stretch between stops, coloured by who is on board for it.
+      const drive = (to: F.LatLng, stretch: number) => {
+        if (from.lat !== to.lat || from.lng !== to.lng) {
+          out.push({ id: `car${car.driver.id}:${stretch}`, mode: 'drive', people: [...aboard], points: [from, to], main: true, toMeetPoint: false })
+        }
+        from = to
       }
-      ids.forEach((id) => inCar.add(id))
+      plan.stops.forEach((stop, i) => {
+        drive(stop.node, i)
+        for (const q of car.passengers) {
+          if (!stop.riders.includes(q.id)) continue
+          if (F.homeKey(q) !== stop.node.key) out.push({ id: `to${q.id}`, mode: 'drive', people: [q.id], points: [q, stop.node], main: false, toMeetPoint: true })
+          aboard.push(q.id)
+        }
+      })
+      drive(venue, plan.stops.length)
+      for (const m of [car.driver, ...car.passengers]) inCar.add(m.id)
     }
     for (const p of this.people) if (!inCar.has(p.id)) out.push({ id: `p${p.id}`, mode: 'drive', people: [p.id], points: [p, venue], main: true, toMeetPoint: false })
     return out
@@ -520,14 +568,16 @@ export class Engine {
       const seconds = j?.t(key)
       // Someone's times are still on their way: no result to show yet.
       if (!j || seconds == null) return null
-      const main = plan.find((l) => l.main && l.people.includes(person.id))
-      const route = main && this.routes.get(legKey(main.points))
+      const routes = plan.filter((l) => l.main && l.people.includes(person.id)).map((l) => this.routes.get(legKey(l.points)))
+      const exact = routes.length > 0 && routes.every(Boolean)
+      const roads = [...new Set(routes.flatMap((route) => route?.via.split(', ').filter(Boolean) ?? []))]
       people.push({
-        person, seconds, metres: j.d(key) ?? null, via: route?.via ?? '', exact: !!route,
+        person, seconds, metres: j.d(key) ?? null, via: exact ? roads.slice(0, 3).join(', ') : '', exact,
         car: j.car && {
           driving: j.car.driver.id === person.id,
           with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id).map((m) => m.name),
-          meetPoint: j.car.mode === 'meet',
+          meetPoint: (j.own ?? 0) > 0, stops: j.plan?.stops.length ?? 0,
+          stop: j.stop == null || j.stop < 0 ? null : j.stop + 1, ownSeconds: j.own ?? 0,
         },
       })
     }
@@ -542,7 +592,13 @@ export class Engine {
         const route = this.routes.get(legKey(points))
         return { ...leg, colours: leg.people.flatMap((id) => byId.get(id)?.color ?? []), coords: route?.coords ?? points.map((p) => [p.lng, p.lat]), exact: !!route }
       }),
-      meetPoints: [...this.pickups].flatMap(([id, pk]) => { const driver = byId.get(id); return driver ? [{ id: `${id}:${pk.key}`, lat: pk.lat, lng: pk.lng, driver, people: this.people.filter((p) => p.ride === id) }] : [] }),
+      meetPoints: [...this.plans].flatMap(([id, { stops }]) => stops.flatMap((stop, i) => {
+        const driver = byId.get(id)
+        const joining = this.people.filter((p) => stop.riders.includes(p.id))
+        // A stop at the only joiner's own home needs no mark of its own.
+        if (!driver || joining.every((p) => F.homeKey(p) === stop.node.key)) return []
+        return [{ id: `${id}:${stop.node.key}`, lat: stop.node.lat, lng: stop.node.lng, driver, people: joining, stop: i + 1, stops: stops.length }]
+      })),
     }
   }
 }
