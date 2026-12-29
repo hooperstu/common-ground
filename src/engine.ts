@@ -105,10 +105,10 @@ export type Snapshot = {
   result: Result | null
 }
 
-type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
-type CarPlan = F.CarPlan & { sig: string }
 /** One person's journey to any spot, priced. */
 type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice }
+type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
+type CarPlan = F.CarPlan & { sig: string }
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
 const tkey = (origin: F.OriginId, cand: string) => `${origin}|${cand}`
@@ -487,7 +487,7 @@ export class Engine {
     const stopsBefore = this.stopsKey()
     this.plans = planCars(this.plans, target ? F.spotNode(target) : null, true)
     const stopsChanged = stopsBefore !== this.stopsKey()
-    this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.orEstimate(d, (a, b) => F.roughSeconds(a, b) / 3600 * 75000), plans: this.plans })
+    this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.metres(), plans: this.plans })
     this.trip = this.trips(this.journeys, this.goal)
     const hubsChanged = [...hubs.keys()].some((k) => !this.hubs.has(k))
     this.hubs = hubs
@@ -514,25 +514,6 @@ export class Engine {
     }
   }
 
-  private stopsKey() {
-    return JSON.stringify([...this.plans].map(([id, plan]) => [id, plan.direct, plan.stops.map((s) => [s.node.key, s.riders])]))
-  }
-
-  /** Until a new stop's real figures arrive: the same road the other way, or a rough estimate. */
-  private orEstimate(real: F.Lookup, rough: (a: F.LatLng, b: F.LatLng) => number): F.Lookup {
-    const people = new Map<F.OriginId, Person>(this.people.map((p) => [p.id, p]))
-    return (oid, key) => {
-      const found = real(oid, key)
-      if (found !== undefined) return found
-      const person = people.get(oid)
-      const spot = String(oid).slice(2)
-      const back = real(`x:${key}`, person ? F.homeKey(person) : spot)
-      if (back != null) return back
-      const from = person ?? this.hubs.get(oid) ?? this.candidates.get(spot), to = this.candidates.get(key)
-      return from && to ? rough(from, to) : null
-    }
-  }
-
   /** Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel. */
   private trips(journeys: Map<number, F.Journey<Person>>, goal: Goal) {
     const solo = new Map<string, Choice | null>()
@@ -542,15 +523,7 @@ export class Engine {
       if (!j || !person || !cand) return null
       if (j.car) {
         const seconds = j.t(key)
-        if (seconds == null) return null
-        const metres = j.d(key) ?? null
-        // Someone going straight to the venue pays their own way.
-        const direct = j.plan?.direct ?? []
-        if (direct.includes(id)) return { seconds, metres, cost: fuelCost(metres ?? 0) + crossingCost(person, cand) }
-        // The car's fuel is split between everyone in it; the drive to a stop is each person's own.
-        const aboard = j.car.passengers.length + 1 - direct.length
-        const shared = journeys.get(j.car.driver.id)?.d(key) ?? 0
-        return { seconds, metres, cost: fuelCost(j.ownMetres ?? 0) + (fuelCost(shared) + crossingCost(j.car.driver, cand)) / aboard }
+        return seconds == null ? null : { seconds, metres: j.d(key) ?? null, cost: this.carCost(person, j, cand) }
       }
       const k = tkey(id, key)
       let choice = solo.get(k)
@@ -568,6 +541,50 @@ export class Engine {
   ways(id: number, key: string): Ways {
     const seconds = this.times.get(tkey(id, key)), metres = this.dists.get(tkey(id, key))
     return { drive: seconds == null ? null : { seconds, metres: metres ?? 0 }, transit: null, flights: [] }
+  }
+
+  /**
+   * One person's share of a car trip: their own drive to the stop, then each stretch split between everyone in the car.
+   * The drive to someone's door is made for them, so they share that stretch too.
+   */
+  private carCost(person: Person, { car, plan, stop }: F.Journey<Person>, venue: Cand): number {
+    const metres = this.metres()
+    const drive = (a: F.Node, b: F.Node, sharers = 1) =>
+      (a.key === b.key ? 0 : fuelCost(metres(a.oid, b.key) ?? 0, sharers)) + crossingCost(a, b) / sharers
+    const home = F.homeNode(person), end = F.spotNode(venue)
+    if (!car || !plan || stop === undefined) return drive(home, end)
+    let from = F.homeNode(car.driver), aboard = 1
+    let cost = stop < 0 ? 0 : drive(home, plan.stops[stop].node)
+    plan.stops.forEach(({ node, fixed, riders }, i) => {
+      if (i > stop || (fixed && i === stop)) cost += drive(from, node, fixed ? aboard + riders.length : aboard)
+      aboard += riders.length
+      from = node
+    })
+    return cost + drive(from, end, aboard)
+  }
+
+  /** Metres between two places, estimated until the real figure arrives. */
+  private metres(): F.Lookup {
+    return this.orEstimate((o, k) => this.dists.get(tkey(o, k)), (a, b) => F.roughSeconds(a, b) / 3600 * 75000)
+  }
+
+  private stopsKey() {
+    return JSON.stringify([...this.plans].map(([id, plan]) => [id, plan.direct, plan.stops.map((s) => [s.node.key, s.riders])]))
+  }
+
+  /** Until a new stop's real figures arrive: the same road the other way, or a rough estimate. */
+  private orEstimate(real: F.Lookup, rough: (a: F.LatLng, b: F.LatLng) => number): F.Lookup {
+    const people = new Map<F.OriginId, Person>(this.people.map((p) => [p.id, p]))
+    return (oid, key) => {
+      const found = real(oid, key)
+      if (found !== undefined) return found
+      const person = people.get(oid)
+      const spot = String(oid).slice(2)
+      const back = real(`x:${key}`, person ? F.homeKey(person) : spot)
+      if (back != null) return back
+      const from = person ?? this.hubs.get(oid) ?? this.candidates.get(spot), to = this.candidates.get(key)
+      return from && to ? rough(from, to) : null
+    }
   }
 
   private point(): F.LatLng {
