@@ -6,11 +6,14 @@ export const CONFIG = {
   postcodesUrl: 'https://api.postcodes.io',
   // OpenStreetMap address search (free, max 1 request per second).
   nominatimUrl: 'https://nominatim.openstreetmap.org',
+  // Public transport times from real timetables (free for open-source, non-commercial apps; about 720 requests a day).
+  transitousUrl: 'https://api.transitous.org',
   // Map tiles.
   tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  tileAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  tileAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | <a href="https://transitous.org/sources/">Transitous</a>',
   maxPeople: 30,
   // Minimum gap between requests to each shared free service (ms).
   osrmGapMs: 350,
   nominatimGapMs: 1100,
+  transitousGapMs: 500,
 };

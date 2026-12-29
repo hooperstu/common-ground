@@ -14,8 +14,11 @@ import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
 import { choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
+import { airport, airportId, airportsWithin, distanceKm, flightBetween, mayFly, nearbyAirports, type Airport } from './lib/flights'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
-import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
+import { driveRoute, driveTable, transitTimes, TRANSIT_BATCH, type JourneyPart, type TravelMode } from './lib/travel'
+import { waysTo } from './lib/ways'
+import towns from './lib/data/towns.json'
 
 export type Person = F.LatLng & {
   id: number
@@ -105,13 +108,22 @@ export type Snapshot = {
   result: Result | null
 }
 
+/** `venue` is false for an airport that is only there to be flown from. */
+type Cand = F.Candidate & { fine: boolean; venue?: false; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
+type CarPlan = F.CarPlan & { sig: string }
 /** One person's journey to any spot, priced. */
 type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice }
-type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
-type CarPlan = F.CarPlan & { sig: string }
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
+/** Spots sharpen until they are this close together. */
+const SHARP_KM = 4
+/** Up to this many people on automatic get public transport times to every town. In bigger groups only the best few spots do. */
+const MOST_OPEN = 12
+const SHORTLIST = 6
+const MOST_TOWNS = 120
+
 const tkey = (origin: F.OriginId, cand: string) => `${origin}|${cand}`
+const isVenue = (c: Cand) => !!c.valid && !c.home && !c.stopOnly && c.venue !== false
 const legKey = (points: F.LatLng[]) => points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';')
 
 export class Engine {
@@ -125,8 +137,20 @@ export class Engine {
   private candidates = new Map<string, Cand>()
   private times = new Map<string, number | null>()
   private dists = new Map<string, number | null>()
+  /** Seconds by public transport. */
+  private transit = new Map<string, number | null>()
+  /** The public transport service failed, so journeys fall back to other ways. */
+  private transitDown = false
+  /** Airports near each spot and person, worked out once. */
+  private nearby = new Map<string, Airport[]>()
+  private waysCache = new Map<string, Ways>()
+  /** The group is spread out enough that some might fly. */
+  private wide = false
+  /** Flying times can be worked out: every airport's drives are in. */
+  private airportsReady = false
   private coarseSpacing: number | null = null
-  private fineGroups: string[] = []
+  private fineGroups: { key: string; points: string[] }[] = []
+  private scored: F.Scored<Cand>[] = []
   private best: F.Scored<Cand> | null = null
   private zone: F.Zone | null = null
   private routes = new Map<string, { coords: [number, number][]; via: string }>()
@@ -271,14 +295,17 @@ export class Engine {
   clear() {
     this.people = []
     this.selected = null
-    this.times.clear(); this.dists.clear(); this.candidates.clear()
+    this.clearTimes()
     this.plans.clear(); this.venuePlans.clear(); this.hubs.clear()
     this.coarseSpacing = null
     this.fineGroups = []
     this.peopleChanged()
   }
 
-  retry() { this.scheduleSync() }
+  retry() {
+    this.transitDown = false
+    this.scheduleSync()
+  }
 
   /* ---- Changes ------------------------------------------------------- */
 
@@ -287,7 +314,13 @@ export class Engine {
   }
   private save() { writeStore(this.saved()) }
 
+  private clearTimes() {
+    this.candidates.clear(); this.times.clear(); this.dists.clear(); this.transit.clear(); this.waysCache.clear(); this.nearby.clear()
+    this.airportsReady = false
+  }
+
   private forget(id: number) {
+    for (const map of [this.transit, this.waysCache]) for (const k of [...map.keys()]) if (k.startsWith(`${id}|`)) map.delete(k)
     for (const k of [...this.times.keys()]) if (k.startsWith(`${id}|`)) { this.times.delete(k); this.dists.delete(k) }
   }
 
@@ -342,8 +375,125 @@ export class Engine {
           this.dists.set(tkey(o.id, c.key), table.metres?.[k][j] ?? null)
         })
       })
+      this.outdated(chunk)
       this.recompute()
     }
+  }
+
+  /** Drops worked-out ways that new times change. */
+  private outdated(spots: Cand[]) {
+    if (spots.some((c) => c.key.startsWith('a:'))) this.waysCache.clear()
+    else for (const p of this.people) for (const c of spots) this.waysCache.delete(tkey(p.id, c.key))
+  }
+
+  private near(key: string, at: F.LatLng): Airport[] {
+    let list = this.nearby.get(key)
+    if (!list) this.nearby.set(key, list = nearbyAirports(at))
+    return list
+  }
+
+  private soloists() {
+    return this.people.filter((p) => p.ride == null && !this.people.some((q) => q.ride === p.id))
+  }
+
+  /** Drives from the airports around each spot to that spot, for people who fly in. */
+  private async fillAirports(cands: Cand[], gen: number) {
+    if (!this.wide || !this.soloists().some((p) => p.travel === 'any' || p.travel === 'fly')) return
+    const todo = cands.filter(isVenue)
+      .map((c) => ({ c, from: this.near(c.key, c).filter((a) => airportId(a.code) !== c.key && !this.times.has(tkey(airportId(a.code), c.key))) }))
+      .filter((x) => x.from.length)
+    // Neighbouring spots share airports, so take each batch from the spots closest to its first one.
+    while (todo.length) {
+      if (gen !== this.syncGen) return
+      const first = todo[0].c
+      todo.sort((x, y) => distanceKm(first, x.c) - distanceKm(first, y.c))
+      const from = new Set<Airport>()
+      let n = 0
+      while (n < todo.length && new Set([...from, ...todo[n].from]).size + n + 1 <= 100) todo[n++].from.forEach((a) => from.add(a))
+      const batch = todo.splice(0, n).map((x) => x.c), airports = [...from]
+      const table = await driveTable(airports, batch)
+      if (gen !== this.syncGen) return
+      airports.forEach((a, i) => batch.forEach((c, j) => {
+        this.times.set(tkey(airportId(a.code), c.key), table.seconds[i][j])
+        this.dists.set(tkey(airportId(a.code), c.key), table.metres?.[i][j] ?? null)
+      }))
+      this.outdated(batch)
+    }
+  }
+
+  /** Runs a public transport lookup. When the service is down, everyone carries on by other means. */
+  private async withTransit(work: () => Promise<void>) {
+    if (this.transitDown) return
+    try { await work() } catch { this.transitDown = true }
+  }
+
+  private spotPoint = (c: Cand): F.LatLng => (c.snapped ? { lat: c.snapped[0], lng: c.snapped[1] } : c)
+
+  /** Times to every spot for people who chose public transport, since the meeting point depends on them. */
+  private fillTransit(cands: Cand[], gen: number) {
+    return this.withTransit(async () => {
+      for (const p of this.soloists()) {
+        if (p.travel !== 'transit') continue
+        const spots = cands.filter((c) => isVenue(c) && !this.transit.has(tkey(p.id, c.key)))
+        for (let i = 0; i < spots.length; i += TRANSIT_BATCH) {
+          const batch = spots.slice(i, i + TRANSIT_BATCH)
+          const seconds = await transitTimes(p, batch.map(this.spotPoint), 'from')
+          if (gen !== this.syncGen) return
+          batch.forEach((c, j) => this.transit.set(tkey(p.id, c.key), seconds[j]))
+          this.outdated(batch)
+        }
+      }
+    })
+  }
+
+  /**
+   * One lookup each: public transport from home to the airports nearby and, in a small group, to the towns around.
+   * Without the towns, a place that is only quick by train would never be considered.
+   */
+  private fillPlaces(cands: Cand[], gen: number) {
+    return this.withTransit(async () => {
+      if (!this.wide) return
+      const towns = this.manyOpen() ? [] : cands.filter((c) => c.valid && c.key.startsWith('t:'))
+      for (const p of this.soloists()) {
+        if (p.travel === 'drive' || p.travel === 'transit') continue
+        const airports = this.near(`p:${p.id}:${p.lat}:${p.lng}`, p).map((a) => ({ key: airportId(a.code), lat: a.lat, lng: a.lng }))
+        const spots = [...airports, ...(p.travel === 'any' ? towns.map((c) => ({ key: c.key, ...this.spotPoint(c) })) : [])]
+          .filter((s) => !this.transit.has(tkey(p.id, s.key))).slice(0, TRANSIT_BATCH)
+        if (!spots.length) continue
+        const seconds = await transitTimes(p, spots, 'from')
+        if (gen !== this.syncGen) return
+        spots.forEach((s, i) => this.transit.set(tkey(p.id, s.key), seconds[i]))
+        this.waysCache.clear()
+      }
+    })
+  }
+
+  /** Too many people on automatic to look up public transport one by one. */
+  private manyOpen() { return this.soloists().filter((p) => p.travel === 'any').length > MOST_OPEN }
+
+  /** One lookup: public transport to a spot for everyone it might suit, and from the airports around it. */
+  private fillSpotTransit(c: Cand, gen: number) {
+    return this.withTransit(async () => {
+      const from: (F.LatLng & { id: F.OriginId })[] = this.soloists().filter((p) => p.travel === 'any')
+      if (this.wide) from.push(...this.near(c.key, c).filter((a) => airportId(a.code) !== c.key).map((a) => ({ id: airportId(a.code), lat: a.lat, lng: a.lng })))
+      const missing = from.filter((o) => !this.transit.has(tkey(o.id, c.key)))
+      if (!missing.length) return
+      const seconds = await transitTimes(this.spotPoint(c), missing, 'to')
+      if (gen !== this.syncGen) return
+      missing.forEach((o, i) => this.transit.set(tkey(o.id, c.key), seconds[i]))
+      this.outdated([c])
+      this.recompute()
+    })
+  }
+
+  /** The best spots so far, spread out so they are real alternatives. */
+  private shortlist(): Cand[] {
+    const out: Cand[] = []
+    for (const { cand } of this.scored) {
+      if (out.length >= SHORTLIST) break
+      if (out.every((c) => distanceKm(c, cand) > 40)) out.push(cand)
+    }
+    return out
   }
 
   /** Homes of everyone in a shared car are places a car may need to drive to. */
@@ -377,21 +527,33 @@ export class Engine {
     const grid = F.coarseGrid(this.people)
     if (grid.spacing !== this.coarseSpacing) {
       // The area changed a lot: start a fresh grid.
-      this.candidates.clear(); this.times.clear(); this.dists.clear(); this.plans.clear(); this.venuePlans.clear(); this.hubs.clear()
+      this.clearTimes(); this.plans.clear(); this.venuePlans.clear(); this.hubs.clear()
       this.fineGroups = []
       this.coarseSpacing = grid.spacing
     }
+    const wide = mayFly(this.people)
+    if (wide !== this.wide) this.waysCache.clear()
+    this.wide = wide
+    const extra = this.landmarks(grid.points)
     // Keep fine points and coarse points still inside the area; add any new coarse points.
-    const keep = new Set(grid.points.map((g) => g.key))
+    const keep = new Set([...grid.points, ...extra].map((g) => g.key))
     for (const [k, c] of this.candidates) if (!c.fine && !keep.has(k)) this.candidates.delete(k)
     this.addCandidates(grid.points, false)
+    for (const c of extra) this.candidates.set(c.key, { ...this.candidates.get(c.key), ...c })
     this.addHomes()
     this.syncing = gen
     try {
       this.setStatus({ kind: 'working' })
       // Each pass can move the venue or a stop, which may need a few more travel times.
       for (let pass = 0; pass < 6; pass++) {
-        await this.fillMissing([...this.candidates.values()], gen)
+        const spots = [...this.candidates.values()]
+        await this.fillMissing(spots, gen)
+        await this.fillAirports(spots, gen)
+        if (gen !== this.syncGen) return
+        if (!this.airportsReady) this.waysCache.clear()
+        this.airportsReady = true
+        await this.fillPlaces(spots, gen)
+        await this.fillTransit(spots, gen)
         if (gen !== this.syncGen) return
         this.recompute()
         await this.refine(gen)
@@ -399,12 +561,35 @@ export class Engine {
         if (pass < 2) this.addStopSpots(pass)
         if (!this.timesMissing()) break
       }
-      if (this.best) this.setStatus({ kind: 'idle' })
+      if (this.transitDown && this.soloists().some((p) => p.travel === 'transit')) this.setStatus({ kind: 'error', message: 'Public transport times are unavailable, so other ways are shown.' })
+      else if (this.best) this.setStatus({ kind: 'idle' })
+      else if (!this.timesMissing()) this.setStatus({ kind: 'error', message: 'No route found for everyone.' })
     } catch {
       if (gen === this.syncGen) this.setStatus({ kind: 'error', message: 'Routing service busy.' })
     } finally {
       if (this.syncing === gen) this.syncing = 0
     }
+  }
+
+  /** Towns and airports. An even grid over a wide area can miss both, and they are where trains and planes go. */
+  private landmarks(area: F.LatLng[]): Cand[] {
+    const box = F.bbox(area)
+    const out: Cand[] = []
+    if (this.wide || this.soloists().some((p) => p.travel === 'transit')) {
+      for (const [lat, lng] of towns as [number, number][]) {
+        if (out.length >= MOST_TOWNS) break
+        if (lat < box.s || lat > box.n || lng < box.w || lng > box.e || out.some((t) => distanceKm(t, { lat, lng }) < 15)) continue
+        out.push({ key: `t:${lat}:${lng}`, lat, lng, spacing: 5, fine: false })
+      }
+    }
+    if (this.wide) {
+      const venues = new Set(airportsWithin(box))
+      const access = this.soloists().flatMap((p) => this.near(`p:${p.id}:${p.lat}:${p.lng}`, p))
+      for (const a of new Set([...venues, ...access])) {
+        out.push({ key: airportId(a.code), lat: a.lat, lng: a.lng, spacing: 5, fine: false, venue: venues.has(a) ? undefined : false })
+      }
+    }
+    return out
   }
 
   private addCandidates(points: F.Candidate[], fine: boolean) {
@@ -415,25 +600,45 @@ export class Engine {
     }
   }
 
-  /** Adds a finer grid around the best spot, so the answer is sharp, not just grid-sized. */
+  /** Adds finer and finer grids around the best spot, so the answer is sharp, not just grid-sized. */
   private async refine(gen: number) {
-    if (!this.best || this.coarseSpacing == null) return
-    const best = this.best.cand
-    const grid = F.fineGrid(best, this.coarseSpacing)
-    if (!this.fineGroups.includes(best.key)) {
-      this.fineGroups.push(best.key)
-      this.addCandidates(grid.points, true)
-      // Cap memory: drop the oldest fine grids.
-      while (this.fineGroups.length > 8) {
-        const old = this.candidates.get(this.fineGroups.shift()!)
-        if (old) for (const g of F.fineGrid(old, this.coarseSpacing).points) if (this.best.cand.key !== g.key) this.candidates.delete(g.key)
+    if (this.coarseSpacing == null) return
+    if (this.wide && this.manyOpen()) for (const c of this.shortlist()) await this.fillSpotTransit(c, gen)
+    for (let from = this.coarseSpacing; ; from /= 3) {
+      if (!this.best || gen !== this.syncGen) return
+      const grid = F.fineGrid(this.best.cand, from)
+      const key = `${this.best.cand.key}/${from}`
+      if (!this.fineGroups.some((g) => g.key === key)) {
+        this.fineGroups.push({ key, points: grid.points.map((g) => g.key) })
+        this.addCandidates(grid.points, true)
+        // Cap memory: drop the oldest fine grids.
+        while (this.fineGroups.length > 12) {
+          const old = this.fineGroups.shift()!
+          const kept = new Set([this.best.cand.key, ...this.fineGroups.flatMap((g) => g.points)])
+          for (const k of old.points) if (!kept.has(k)) this.candidates.delete(k)
+        }
       }
+      const points = grid.points.flatMap((g) => this.candidates.get(g.key) ?? [])
+      await this.fillMissing(points, gen)
+      await this.fillAirports(points, gen)
+      await this.fillTransit(points, gen)
+      if (gen !== this.syncGen) return
+      this.recompute()
+      if (from / 3 <= SHARP_KM || from <= 30) break
     }
-    await this.fillMissing(grid.points.flatMap((g) => this.candidates.get(g.key) ?? []), gen)
+    // Public transport can only improve a spot, so once the winner has its times it stays the winner.
+    if (this.best) await this.fillSpotTransit(this.best.cand, gen)
   }
 
   private scheduleRefine = debounce(() => {
-    this.refine(this.syncGen).catch(() => { /* sharpening is optional */ })
+    if (this.syncing) return // the run in progress finishes by sharpening
+    const gen = this.syncing = this.syncGen
+    this.refine(gen).catch(() => { /* sharpening is optional */ }).finally(() => {
+      if (this.syncing !== gen) return
+      this.syncing = 0
+      // A stop that moved meanwhile still needs its times.
+      if (this.cars.length && this.timesMissing()) this.scheduleSync()
+    })
   }, 700)
 
   /* ---- Scoring (local, instant) ---------------------------------------- */
@@ -441,13 +646,14 @@ export class Engine {
   private recompute() {
     if (this.people.length < 2) {
       this.best = null
+      this.scored = []
       this.zone = null
       this.cars = []
       this.publish()
       return
     }
     const all = [...this.candidates.values()]
-    const spots = all.filter((c) => c.valid && !c.home)
+    const spots = all.filter((c) => c.valid && !c.home && c.venue !== false)
     const cands = spots.filter((c) => !c.stopOnly)
     const t = (o: F.OriginId, k: string) => this.times.get(tkey(o, k))
     const d = (o: F.OriginId, k: string) => this.dists.get(tkey(o, k))
@@ -497,15 +703,16 @@ export class Engine {
       return
     }
     if (!scored.length) {
-      if (all.length && gridReady && !this.timesMissing()) this.status = { kind: 'error', message: 'No route found for everyone.' }
       this.best = null
+      this.scored = []
       this.zone = null
       this.publish()
       return
     }
     const previous = this.best?.cand.key
+    this.scored = scored
     this.best = scored[0]
-    this.zone = F.fairZone(scored)
+    this.zone = F.fairZone(scored, this.wide ? { maxKm: 60 } : {})
     this.publish()
     this.scheduleRoutes()
     if (previous !== this.best.cand.key || stopsChanged) {
@@ -529,18 +736,41 @@ export class Engine {
       let choice = solo.get(k)
       if (choice === undefined) {
         const ways = this.ways(id, key), crossing = crossingCost(person, cand)
-        // Where their own choice can't get them there, the goal decides.
-        choice = choose(ways, goal, person.travel, crossing) ?? choose(ways, goal, 'any', crossing)
+        choice = choose(ways, goal, person.travel, crossing)
+        // Where their own choice can't take them anywhere, the goal decides.
+        if (!choice && this.stuck(person)) choice = choose(ways, goal, 'any', crossing)
         solo.set(k, choice)
       }
       return choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
     }
   }
 
+  /** The way this person chose reaches none of the spots. False while its times are still on their way. */
+  private stuck(p: Person) {
+    if (p.travel === 'any' || p.travel === 'drive') return false
+    if (p.travel === 'transit' ? !this.transitDown && !this.airportsReady : !this.airportsReady) return false
+    const spots = [...this.candidates.values()].filter((c) => isVenue(c) && !c.fine)
+    if (p.travel === 'fly') return !spots.some((c) => this.ways(p.id, c.key).flights.length)
+    return this.transitDown || spots.every((c) => this.transit.get(tkey(p.id, c.key)) === null)
+  }
+
   /** Every way someone travelling alone could reach a spot. */
   ways(id: number, key: string): Ways {
-    const seconds = this.times.get(tkey(id, key)), metres = this.dists.get(tkey(id, key))
-    return { drive: seconds == null ? null : { seconds, metres: metres ?? 0 }, transit: null, flights: [] }
+    const k = tkey(id, key)
+    const cached = this.waysCache.get(k)
+    if (cached) return cached
+    const person = this.people.find((p) => p.id === id), cand = this.candidates.get(key)
+    if (!person || !cand) return { drive: null, transit: null, flights: [] }
+    const flying = this.wide && this.airportsReady
+    const ways = waysTo(person, { key, ...this.spotPoint(cand) }, flying ? this.near(`p:${id}:${person.lat}:${person.lng}`, person) : [], flying ? this.near(key, cand) : [], {
+      drive: (o, c) => {
+        const seconds = this.times.get(tkey(o, c))
+        return seconds == null ? null : { seconds, metres: this.dists.get(tkey(o, c)) ?? 0 }
+      },
+      transit: (o, c) => this.transit.get(tkey(o, c)),
+    })
+    this.waysCache.set(k, ways)
+    return ways
   }
 
   /**
@@ -622,7 +852,20 @@ export class Engine {
       drive(venue, plan.stops.length)
       for (const m of [car.driver, ...car.passengers]) if (!plan.direct.includes(m.id)) inCar.add(m.id)
     }
-    for (const p of this.people) if (!inCar.has(p.id)) out.push({ id: `p${p.id}`, mode: 'drive', people: [p.id], points: [p, venue], main: true, toMeetPoint: false })
+    for (const p of this.people) if (!inCar.has(p.id)) {
+      const choice = this.trip(p.id, this.best.cand.key)?.choice
+      let at: F.LatLng = p
+      const stages = choice?.parts.length ? choice.parts : [{ mode: 'drive' as const }]
+      stages.forEach((part, i) => {
+        const next = stages[i + 1]
+        const flight = part.mode === 'fly' ? flightBetween(part.from!, part.to!) : null
+        const points: F.LatLng[] = flight ? flight.stops.map((c) => airport(c)!)
+          : [at, (next?.mode === 'fly' && airport(next.from!)) || venue]
+        at = points[points.length - 1]
+        // Arriving at a meeting point in the airport itself leaves nothing to draw.
+        if (distanceKm(points[0], at) > 0.05) out.push({ id: `p${p.id}${i ? `:${i}` : ''}`, mode: part.mode, people: [p.id], points, main: stages.length === 1, toMeetPoint: false })
+      })
+    }
     return out
   }
 
@@ -633,7 +876,7 @@ export class Engine {
     for (const leg of this.plan()) {
       if (gen !== this.routeGen) return
       const k = legKey(leg.points)
-      if (this.routes.has(k)) continue
+      if (leg.mode !== 'drive' || this.routes.has(k)) continue
       try {
         const route = await driveRoute(leg.points, () => gen === this.routeGen)
         if (!route) continue
@@ -672,8 +915,8 @@ export class Engine {
       const trip = this.trip(person.id, key)
       // Someone's times are still on their way: no result to show yet.
       if (!j || !trip) return null
-      const routes = plan.filter((l) => l.main && l.people.includes(person.id)).map((l) => this.routes.get(legKey(l.points)))
-      const exact = routes.length > 0 && routes.every(Boolean)
+      const routes = plan.filter((l) => l.mode === 'drive' && l.people.includes(person.id) && !l.toMeetPoint).map((l) => this.routes.get(legKey(l.points)))
+      const exact = routes.every(Boolean)
       const roads = [...new Set(routes.flatMap((route) => route?.via.split(', ').filter(Boolean) ?? []))]
       people.push({
         person, seconds: trip.seconds, metres: trip.metres, cost: trip.cost,
@@ -696,8 +939,8 @@ export class Engine {
       cars: this.cars.length ? this.people.length - this.cars.reduce((n, c) => n + c.passengers.length - (this.plans.get(c.driver.id)?.direct.length ?? 0), 0) : null,
       people: people.sort((a, b) => b.seconds - a.seconds),
       legs: plan.map(({ points, main: _main, ...leg }) => {
-        const route = this.routes.get(legKey(points))
-        return { ...leg, colours: leg.people.flatMap((id) => byId.get(id)?.color ?? []), coords: route?.coords ?? points.map((p) => [p.lng, p.lat]), exact: !!route }
+        const route = leg.mode === 'drive' ? this.routes.get(legKey(points)) : undefined
+        return { ...leg, colours: leg.people.flatMap((id) => byId.get(id)?.color ?? []), coords: route?.coords ?? points.map((p) => [p.lng, p.lat]), exact: !!route || leg.mode !== 'drive' }
       }),
       meetPoints: [...this.plans].flatMap(([id, { stops }]) => stops.flatMap((stop, i) => {
         const driver = byId.get(id)

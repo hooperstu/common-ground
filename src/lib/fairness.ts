@@ -35,9 +35,9 @@ type Box = { s: number; n: number; w: number; e: number }
 
 export const KM_PER_DEG_LAT = 110.57;
 export const kmPerDegLng = (lat: number) => 111.32 * Math.cos((lat * Math.PI) / 180);
-// The lattice uses one fixed longitude scale for the whole UK so grid keys stay stable.
+// The lattice uses one fixed longitude scale everywhere so grid keys stay stable.
 const LATTICE_LAT = 54;
-const SPACINGS_KM = [1, 2, 3, 5, 8, 12, 20, 30, 45, 60, 80, 100];
+const SPACINGS_KM = [1, 2, 3, 5, 8, 12, 20, 30, 45, 60, 80, 100, 140, 200, 280, 400];
 const MAX_COARSE = 260;
 
 // Slider value -100..100. Left (negative) = travel less, so their minutes count for more.
@@ -132,13 +132,15 @@ export function scoreCandidates<C extends { key: string }>(people: Weighted[], c
 
 // Fit an ellipse round every candidate that scores almost as well as the best one.
 // Returns {center:{lat,lng}, rx, ry (km), angle (radians), polygon:[[lat,lng]...], tolSeconds}.
-export function fairZone(scored: Scored[], opts: { minTolSeconds?: number; tolFraction?: number } = {}): Zone | null {
+export function fairZone(scored: Scored[], opts: { minTolSeconds?: number; tolFraction?: number; maxKm?: number } = {}): Zone | null {
   if (!scored.length) return null;
   const best = scored[0];
   const tol = Math.max(opts.minTolSeconds || 180, best.score * (opts.tolFraction || 0.04));
-  const good = scored.filter((s) => s.score <= best.score + tol);
   const lat0 = best.cand.lat, lng0 = best.cand.lng;
   const kx = kmPerDegLng(lat0), ky = KM_PER_DEG_LAT;
+  // With flights, near-equal spots can be countries apart. One ellipse round them all would mean nothing.
+  const near = (c: LatLng) => Math.hypot((c.lng - lng0) * kx, (c.lat - lat0) * ky) <= (opts.maxKm ?? Infinity);
+  const good = scored.filter((s) => s.score <= best.score + tol && near(s.cand));
   let sw = 0, mx = 0, my = 0;
   const pts = good.map((s) => {
     const w = 1 - (s.score - best.score) / tol * 0.7;

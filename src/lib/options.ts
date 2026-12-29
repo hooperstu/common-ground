@@ -115,7 +115,7 @@ export function choose(ways: Ways, goal: Goal, travel: 'any' | TravelMode, cross
     if ((travel !== 'any' && travel !== mode) || stages.some((s) => !s)) return
     const total = (stages as Priced[]).reduce((a, s) => ({ seconds: a.seconds + s.seconds, metres: a.metres + s.metres, cost: a.cost + s.cost }), { seconds: 0, metres: 0, cost: 0 })
     const b = burden(total)
-    if (!best || b < best.burden) best = { mode, ...total, burden: b, parts: (stages as Priced[]).map((s) => s.part) }
+    if (!best || b < best.burden) best = { mode, ...total, burden: b, parts: (stages as Priced[]).filter((s) => s.seconds).map((s) => s.part) }
   }
 
   offer('drive', [ways.drive && priced('drive', ways.drive, fuelCost(ways.drive.metres) + crossing)])

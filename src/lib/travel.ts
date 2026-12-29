@@ -36,3 +36,35 @@ export async function driveRoute(points: LatLng[], wanted: () => boolean): Promi
   for (const leg of route.legs ?? []) for (const n of String(leg.summary || '').split(', ')) if (n) roads.add(n)
   return { coords: route.geometry.coordinates, via: [...roads].slice(0, 3).join(', '), metres: route.distance }
 }
+
+const transitQueue = makeQueue(CONFIG.transitousGapMs)
+/** The most places Transitous accepts in one request. */
+export const TRANSIT_BATCH = 128
+// Everything except planes, which are worked out separately.
+const GROUND = ['RAIL', 'SUBURBAN', 'SUBWAY', 'TRAM', 'BUS', 'COACH', 'FERRY', 'FUNICULAR', 'AERIAL_LIFT']
+
+/** The Wednesday at least a week ahead, so times are an ordinary weekday's and timetables are published. */
+export function sampleDay(now = new Date()): string {
+  const d = new Date(now.getTime() + 7 * 86400_000)
+  d.setUTCDate(d.getUTCDate() + ((3 - d.getUTCDay() + 7) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Quickest public transport time, in seconds, between one place and many, with up to half an hour's walk at each end.
+ * 'from' leaves `one` at 9am; 'to' arrives there by 2pm (both UTC). Null when there is no way within a day.
+ */
+export async function transitTimes(one: LatLng, many: LatLng[], direction: 'from' | 'to'): Promise<(number | null)[]> {
+  const at = (p: LatLng) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`
+  const body = {
+    one: at(one), many: many.map(at), arriveBy: direction === 'to', time: `${sampleDay()}T${direction === 'to' ? '14' : '09'}:00:00Z`,
+    transitModes: GROUND, maxTravelTime: 1440, maxPreTransitTime: 1800, maxPostTransitTime: 1800, maxMatchingDistance: 1000,
+  }
+  const data = await transitQueue(() => fetchJson(`${CONFIG.transitousUrl}/api/experimental/one-to-many-intermodal`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }))
+  return many.map((_, i) => {
+    const all = [data?.street_durations?.[i], ...(data?.transit_durations?.[i] ?? [])].flatMap((x) => x?.duration ?? [])
+    return all.length ? Math.min(...all) : null
+  })
+}
