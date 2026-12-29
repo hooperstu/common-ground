@@ -13,7 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
-import { fromHash, readSaved, readStore, writeStore, TRAVEL_CODE, type Saved } from './lib/saved'
+import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
 export type Person = F.LatLng & {
@@ -27,9 +27,12 @@ export type Person = F.LatLng & {
   ride: number | null
   /** How this person joins the car they ride in. */
   carMode: F.CarMode
-  /** 'any' takes the fastest way; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
+  /** 'any' is worked out from the goal; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
   travel: TravelChoice
 }
+
+/** What each journey is chosen for, when a person's travel is 'any'. */
+export type Goal = 'fastest' | 'cheapest' | 'economic'
 
 export type TravelChoice = 'any' | 'drive' | 'transit' | 'fly'
 
@@ -69,6 +72,8 @@ export type PersonResult = {
     /** They go straight to the meeting point in their own car: joining on the way would only take them back on themselves. */
     direct: boolean
   } | null
+  /** Estimated cost in pounds, when known. */
+  cost?: number
   /** Stages of a journey that isn't one drive. */
   parts?: JourneyPart[]
 }
@@ -94,6 +99,7 @@ export type Snapshot = {
   people: Person[]
   /** 0 = least total travel, 1 = most even. */
   alpha: number
+  goal: Goal
   selected: number | null
   status: Status
   result: Result | null
@@ -109,6 +115,7 @@ const legKey = (points: F.LatLng[]) => points.map((p) => `${p.lat.toFixed(5)},${
 export class Engine {
   private people: Person[] = []
   private alpha = 0.75
+  private goal: Goal = 'fastest'
   private selected: number | null = null
   private status: Status = { kind: 'idle' }
   private nextId = 1
@@ -136,7 +143,7 @@ export class Engine {
   private routeGen = 0
 
   private listeners = new Set<() => void>()
-  private snapshot: Snapshot = { people: [], alpha: 0.75, selected: null, status: { kind: 'idle' }, result: null }
+  private snapshot: Snapshot = { people: [], alpha: 0.75, goal: 'fastest', selected: null, status: { kind: 'idle' }, result: null }
 
   /* ---- For the screens ---------------------------------------------- */
 
@@ -147,7 +154,7 @@ export class Engine {
   getSnapshot = () => this.snapshot
 
   private publish() {
-    this.snapshot = { people: this.people, alpha: this.alpha, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
+    this.snapshot = { people: this.people, alpha: this.alpha, goal: this.goal, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
     this.listeners.forEach((fn) => fn())
   }
 
@@ -165,6 +172,7 @@ export class Engine {
     const saved = readSaved(shared ?? readStore(), CONFIG.maxPeople)
     if (saved) {
       this.alpha = saved.alpha
+      this.goal = saved.goal
       const first = this.nextId
       for (const p of saved.people) {
         this.people = [...this.people, { ...p, id: this.nextId++, ride: p.ride == null ? null : first + p.ride, color: nextColour(this.people.map((q) => q.color)) }]
@@ -178,6 +186,7 @@ export class Engine {
     return {
       v: 2,
       a: Math.round(this.alpha * 100),
+      g: GOAL_CODE[this.goal],
       p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h', TRAVEL_CODE[p.travel]]),
     }
   }
@@ -224,6 +233,10 @@ export class Engine {
   setAlpha(alpha: number) {
     this.alpha = alpha
     this.recompute()
+  }
+  setGoal(goal: Goal) {
+    this.goal = goal
+    this.peopleChanged()
   }
   /** The slider was let go. */
   settle() {

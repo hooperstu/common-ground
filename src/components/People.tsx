@@ -81,7 +81,7 @@ function PersonRow({ person: p, people, selected }: { person: Person; people: Pe
         {!riding && !hasPassengers && (
           <Select
             size="sm" label={`How ${p.name} travels`} value={p.travel} onValueChange={(t) => engine.setTravel(p.id, t)}
-            items={[{ value: 'any' as const, label: 'Fastest' }, { value: 'drive' as const, label: 'Drive' }, { value: 'transit' as const, label: 'Public transport' }, { value: 'fly' as const, label: 'Fly' }]}
+            items={[{ value: 'any' as const, label: 'Automatic' }, { value: 'drive' as const, label: 'Drive' }, { value: 'transit' as const, label: 'Public transport' }, { value: 'fly' as const, label: 'Fly' }]}
           />
         )}
       </div>

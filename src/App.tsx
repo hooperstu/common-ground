@@ -1,17 +1,24 @@
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ComponentType } from 'react'
 import { Moon, Sun } from 'lucide-react'
-import { AddPeople } from './components/AddPeople'
-import { MeetingMap } from './components/MeetingMap'
-import { MeetingPoint } from './components/MeetingPoint'
-import { People } from './components/People'
-import { engine } from './engine'
-import { AppBar, AppShell, IconButton, LogoMark, Panel, Slider, useTheme } from './vendor/noodle'
+import { Meet } from './modes/Meet'
+import { AppBar, AppShell, IconButton, LogoMark, TabPanel, Tabs, useTheme } from './vendor/noodle'
 
 /** Three roads to one place, on the mark's 24-unit grid. */
 const GLYPH = 'M12 6v6M6.8 17.2L12 12M17.2 17.2L12 12'
 
+/** The first is where the app opens. Each other one lives at `#<id>`. With more than one, each gets its own tab. */
+const MODES: { id: string; label: string; Screen: ComponentType }[] = [
+  { id: 'meet', label: 'Meet', Screen: Meet },
+]
+
+const onHash = (fn: () => void) => {
+  window.addEventListener('hashchange', fn)
+  return () => window.removeEventListener('hashchange', fn)
+}
+
 export function App() {
-  const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
+  const hash = useSyncExternalStore(onHash, () => location.hash.slice(1))
+  const mode = MODES.find((m) => m.id === hash) ?? MODES[0]
   const [theme, setTheme] = useTheme()
   const dark = theme === 'dark'
   return (
@@ -26,24 +33,11 @@ export function App() {
           />
         }
       >
-        <div className="flex flex-col lg:h-full lg:flex-row-reverse">
-          <div className="sticky top-0 z-(--layer-sticky) h-[45dvh] shrink-0 lg:static lg:h-full lg:min-w-0 lg:flex-1">
-            <MeetingMap state={state} />
-          </div>
-          <div className="flex shrink-0 flex-col gap-3 p-3 lg:w-100 lg:overflow-y-auto lg:border-r lg:border-line">
-            <AddPeople full={engine.full} />
-            <People people={state.people} selected={state.selected} />
-            <Panel fit padded title="Fairness">
-              <Slider
-                label="Fairness" hideLabel showValue={false} value={Math.round(state.alpha * 100)}
-                format={(v) => `${v}% towards most even`}
-                marks={[{ value: 0, label: 'Least total' }, { value: 100, label: 'Most even' }]}
-                onValueChange={(v) => engine.setAlpha(v / 100)} onValueCommitted={() => engine.settle()}
-              />
-            </Panel>
-            <MeetingPoint state={state} />
-          </div>
-        </div>
+        {MODES.length > 1 ? (
+          <Tabs className="h-full" value={mode.id} onValueChange={(id) => { location.hash = id }} tabs={MODES.map((m) => ({ value: m.id, label: m.label }))}>
+            <TabPanel value={mode.id} className="overflow-y-auto"><mode.Screen key={mode.id} /></TabPanel>
+          </Tabs>
+        ) : <mode.Screen />}
       </AppShell>
     </div>
   )

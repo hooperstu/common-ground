@@ -4,7 +4,7 @@ import { fetchJson, makeQueue } from './net'
 
 export type TravelMode = 'drive' | 'transit' | 'fly'
 /** One stage of a person's journey, for the breakdown in their result. */
-export type JourneyPart = { mode: TravelMode; seconds: number; metres: number; from?: string; to?: string; label?: string }
+export type JourneyPart = { mode: TravelMode; seconds: number; metres: number; from?: string; to?: string; label?: string; /** Estimated cost in pounds. */ cost?: number; /** A drive in a hire car. */ hire?: boolean }
 /** `table[i][j]` is origin i to destination j. Null when there is no way there. */
 export type Table = (number | null)[][]
 export type Snap = { lat: number; lng: number; metres: number } | null

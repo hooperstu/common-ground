@@ -1,27 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { GeoJSONSource, Marker, StyleSpecification } from 'maplibre-gl'
+import type { GeoJSONSource, Marker } from 'maplibre-gl'
 import type { Feature } from 'geojson'
-import { CONFIG } from '../config'
 import { engine, type Leg, type Snapshot } from '../engine'
 import { formatDuration } from '../lib/fairness'
-import { greatCircle, initialsOf, Map as NoodleMap, textOn, type MapInstance, type Theme } from '../vendor/noodle'
-
-/** Dark turns the tiles' light and dark round, and their hues back, so roads and names stay readable. */
-const basemap = (theme: Theme): StyleSpecification => ({
-  version: 8,
-  sources: { osm: { type: 'raster', tiles: [CONFIG.tileUrl], tileSize: 256, maxzoom: 19, attribution: CONFIG.tileAttribution } },
-  layers: [{
-    id: 'osm', type: 'raster', source: 'osm',
-    paint: theme === 'dark' ? { 'raster-brightness-min': 0.9, 'raster-brightness-max': 0.08, 'raster-hue-rotate': 180, 'raster-saturation': -0.4 } : {},
-  }],
-})
-
-type Bounds = [[number, number], [number, number]]
-const boundsOf = (points: [number, number][]): Bounds => {
-  const x = points.map((p) => p[0]), y = points.map((p) => p[1])
-  return [[Math.min(...x), Math.min(...y)], [Math.max(...x), Math.max(...y)]]
-}
-const move = () => ({ padding: 48, maxZoom: 12, duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500 })
+import { basemap, boundsOf, move, PIN, usePins } from './mapParts'
+import { greatCircle, initialsOf, Map as NoodleMap, textOn, type MapInstance } from '../vendor/noodle'
 
 /** The line drawn for a leg: a flight follows the great circle. */
 const pathOf = (leg: Leg): [number, number][] => leg.mode === 'fly'
@@ -97,34 +80,6 @@ function draw(map: MapInstance, state: Snapshot) {
 }
 
 /* ---- Pins, as elements over the map --------------------------------------- */
-
-type Pin = { marker: Marker; el: HTMLElement }
-const PIN = 'flex items-center justify-center rounded-full font-semibold shadow-elevation-2'
-
-/** Keeps one marker per key, made on first sight and removed when it is no longer listed. */
-function usePins() {
-  const pins = useRef(new Map<string, Pin>())
-  return {
-    clear: () => { pins.current.forEach((p) => p.marker.remove()); pins.current.clear() },
-    sync(map: MapInstance, make: typeof Marker, list: { key: string; lat: number; lng: number; create: (el: HTMLElement) => void; update: (el: HTMLElement) => void; onMoved?: (lat: number, lng: number) => void }[]) {
-      const live = new Set(list.map((p) => p.key))
-      for (const [key, pin] of pins.current) if (!live.has(key)) { pin.marker.remove(); pins.current.delete(key) }
-      for (const p of list) {
-        let pin = pins.current.get(p.key)
-        if (!pin) {
-          const el = document.createElement('div')
-          p.create(el)
-          const marker = new make({ element: el, draggable: !!p.onMoved }).setLngLat([p.lng, p.lat]).addTo(map)
-          if (p.onMoved) marker.on('dragend', () => { const at = marker.getLngLat(); p.onMoved!(at.lat, at.lng) })
-          pin = { marker, el }
-          pins.current.set(p.key, pin)
-        }
-        pin.marker.setLngLat([p.lng, p.lat])
-        p.update(pin.el)
-      }
-    },
-  }
-}
 
 const STAR = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg>'
 const CAR = '<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>'

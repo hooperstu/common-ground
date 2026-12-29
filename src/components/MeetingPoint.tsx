@@ -7,6 +7,7 @@ import { PersonPin } from './PersonPin'
 
 export function MeetingPoint({ state: { people, result, status, selected } }: { state: Snapshot }) {
   if (people.length < 2) return null
+  const costs = result?.people.map((r) => r.cost) ?? []
   return (
     <Panel fit title="Meeting point" status={status.kind === 'working' && <Spinner label="Calculating" />}>
       {status.kind === 'error' && (
@@ -30,6 +31,7 @@ export function MeetingPoint({ state: { people, result, status, selected } }: { 
                 ['Longest', formatDuration(result.longest)],
                 ['Shortest', formatDuration(result.shortest)],
                 ['Gap', formatDuration(result.longest - result.shortest)],
+                ...(costs.every((c) => c != null) ? [['Total cost', pounds(costs.reduce<number>((a, c) => a + c!, 0))] as const] : []),
                 ...(result.cars != null ? [['Cars', result.cars] as const] : []),
               ]}
             />
@@ -43,14 +45,17 @@ export function MeetingPoint({ state: { people, result, status, selected } }: { 
   )
 }
 
-function partName({ mode, from, to }: JourneyPart): string {
-  const verb = { drive: 'Drive', transit: 'Public transport', fly: 'Fly' }[mode]
+const pounds = (n: number) => `about £${Math.round(n)}`
+
+function partName({ mode, from, to, hire }: JourneyPart): string {
+  const verb = { drive: hire ? 'Hire car' : 'Drive', transit: 'Public transport', fly: 'Fly' }[mode]
   return from && to ? `${verb}, ${from} to ${to}` : verb
 }
 
 function details(r: PersonResult): string {
   const out = [formatMiles(r.metres)]
-  if (r.car?.direct) out.push('Quicker to drive straight there than be collected')
+  if (r.cost != null) out.push(pounds(r.cost))
+  if (r.car?.direct) out.push('Drives straight there, as no stop on the way would help')
   else if (r.car?.with.length) {
     const { driving, with: names, stop, stops, ownSeconds } = r.car
     out.push(`${driving ? 'Driving' : 'With'} ${names.join(', ')}`)
