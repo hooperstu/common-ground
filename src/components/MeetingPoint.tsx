@@ -35,6 +35,7 @@ export function MeetingPoint({ state: { people, result, status, selected } }: { 
                 ...(result.cars != null ? [['Cars', result.cars] as const] : []),
               ]}
             />
+            {costs.some((c) => c != null) && <Text as="p" kind="caption" tone="muted" className="mt-2">Costs are estimates per person, one way, for a trip with one night away.</Text>}
           </div>
           <ul aria-label="Routes" className="divide-y divide-line">
             {result.people.map((r) => <Route key={r.person.id} route={r} longest={result.longest} selected={selected === r.person.id} />)}
@@ -46,6 +47,8 @@ export function MeetingPoint({ state: { people, result, status, selected } }: { 
 }
 
 const pounds = (n: number) => `about £${Math.round(n)}`
+
+const UNMET = { any: '', drive: 'No drive found', transit: 'No public transport found', fly: 'No flight found' }
 
 function partName({ mode, from, to, hire }: JourneyPart): string {
   const verb = { drive: hire ? 'Hire car' : 'Drive', transit: 'Public transport', fly: 'Fly' }[mode]
@@ -89,6 +92,7 @@ function Route({ route: r, longest, selected }: { route: PersonResult; longest: 
               {part.label ?? partName(part)} · {formatDuration(part.seconds)}
             </Text>
           ))}
+          {r.unmet && <Text kind="caption" tone="warning">{UNMET[r.unmet]}</Text>}
           <Text kind="caption" tone="muted" numeric>{details(r)}</Text>
         </span>
       </button>

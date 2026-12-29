@@ -13,6 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
+import { choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
@@ -30,9 +31,6 @@ export type Person = F.LatLng & {
   /** 'any' is worked out from the goal; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
   travel: TravelChoice
 }
-
-/** What each journey is chosen for, when a person's travel is 'any'. */
-export type Goal = 'fastest' | 'cheapest' | 'economic'
 
 export type TravelChoice = 'any' | 'drive' | 'transit' | 'fly'
 
@@ -74,6 +72,8 @@ export type PersonResult = {
   } | null
   /** Estimated cost in pounds, when known. */
   cost?: number
+  /** Their own travel choice couldn't get them there, so another way is shown. */
+  unmet?: TravelChoice
   /** Stages of a journey that isn't one drive. */
   parts?: JourneyPart[]
 }
@@ -107,6 +107,8 @@ export type Snapshot = {
 
 type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
 type CarPlan = F.CarPlan & { sig: string }
+/** One person's journey to any spot, priced. */
+type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice }
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
 const tkey = (origin: F.OriginId, cand: string) => `${origin}|${cand}`
@@ -139,6 +141,8 @@ export class Engine {
   /** The sync in progress, or 0. */
   private syncing = 0
   private journeys = new Map<number, F.Journey<Person>>()
+  /** Each person's journey to a spot, for the goal. */
+  private trip: (id: number, key: string) => Trip | null = () => null
   private syncGen = 0
   private routeGen = 0
 
@@ -471,8 +475,10 @@ export class Engine {
     // venue; the stops actually shown lead to that venue and follow each member's own slider.
     const anchor = this.cars.length ? F.scoreCandidates(this.people.map((p) => ({ id: p.id, w: 0 })), cands, t, 0.75)[0]?.cand : null
     this.venuePlans = planCars(this.venuePlans, anchor ? F.spotNode(anchor) : null, false)
-    const venue = F.journeys(this.people, this.cars, { t, d, plans: this.venuePlans })
-    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venue.get(id)?.t(key), this.alpha)
+    // The meeting point is always the fairest on time. The goal changes how people get there, not where they
+    // meet, so the cheapest journeys can never cost more than the fastest ones.
+    const venueTrip = this.trips(F.journeys(this.people, this.cars, { t, d, plans: this.venuePlans }), 'fastest')
+    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venueTrip(id, key)?.seconds, this.alpha)
     // A stop that has just moved needs new times before venues can be compared: until then keep the last one,
     // as long as everyone's own times to it are known.
     const last = this.best?.cand
@@ -482,6 +488,7 @@ export class Engine {
     this.plans = planCars(this.plans, target ? F.spotNode(target) : null, true)
     const stopsChanged = stopsBefore !== this.stopsKey()
     this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.orEstimate(d, (a, b) => F.roughSeconds(a, b) / 3600 * 75000), plans: this.plans })
+    this.trip = this.trips(this.journeys, this.goal)
     const hubsChanged = [...hubs.keys()].some((k) => !this.hubs.has(k))
     this.hubs = hubs
     if (hubsChanged && !this.syncing && this.timesMissing()) this.scheduleSync()
@@ -524,6 +531,43 @@ export class Engine {
       const from = person ?? this.hubs.get(oid) ?? this.candidates.get(spot), to = this.candidates.get(key)
       return from && to ? rough(from, to) : null
     }
+  }
+
+  /** Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel. */
+  private trips(journeys: Map<number, F.Journey<Person>>, goal: Goal) {
+    const solo = new Map<string, Choice | null>()
+    const byId = new Map(this.people.map((p) => [p.id, p]))
+    return (id: number, key: string): Trip | null => {
+      const j = journeys.get(id), person = byId.get(id), cand = this.candidates.get(key)
+      if (!j || !person || !cand) return null
+      if (j.car) {
+        const seconds = j.t(key)
+        if (seconds == null) return null
+        const metres = j.d(key) ?? null
+        // Someone going straight to the venue pays their own way.
+        const direct = j.plan?.direct ?? []
+        if (direct.includes(id)) return { seconds, metres, cost: fuelCost(metres ?? 0) + crossingCost(person, cand) }
+        // The car's fuel is split between everyone in it; the drive to a stop is each person's own.
+        const aboard = j.car.passengers.length + 1 - direct.length
+        const shared = journeys.get(j.car.driver.id)?.d(key) ?? 0
+        return { seconds, metres, cost: fuelCost(j.ownMetres ?? 0) + (fuelCost(shared) + crossingCost(j.car.driver, cand)) / aboard }
+      }
+      const k = tkey(id, key)
+      let choice = solo.get(k)
+      if (choice === undefined) {
+        const ways = this.ways(id, key), crossing = crossingCost(person, cand)
+        // Where their own choice can't get them there, the goal decides.
+        choice = choose(ways, goal, person.travel, crossing) ?? choose(ways, goal, 'any', crossing)
+        solo.set(k, choice)
+      }
+      return choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
+    }
+  }
+
+  /** Every way someone travelling alone could reach a spot. */
+  ways(id: number, key: string): Ways {
+    const seconds = this.times.get(tkey(id, key)), metres = this.dists.get(tkey(id, key))
+    return { drive: seconds == null ? null : { seconds, metres: metres ?? 0 }, transit: null, flights: [] }
   }
 
   private point(): F.LatLng {
@@ -608,14 +652,16 @@ export class Engine {
     const people: PersonResult[] = []
     for (const person of this.people) {
       const j = this.journeys.get(person.id)
-      const seconds = j?.t(key)
+      const trip = this.trip(person.id, key)
       // Someone's times are still on their way: no result to show yet.
-      if (!j || seconds == null) return null
+      if (!j || !trip) return null
       const routes = plan.filter((l) => l.main && l.people.includes(person.id)).map((l) => this.routes.get(legKey(l.points)))
       const exact = routes.length > 0 && routes.every(Boolean)
       const roads = [...new Set(routes.flatMap((route) => route?.via.split(', ').filter(Boolean) ?? []))]
       people.push({
-        person, seconds, metres: j.d(key) ?? null, via: exact ? roads.slice(0, 3).join(', ') : '', exact,
+        person, seconds: trip.seconds, metres: trip.metres, cost: trip.cost,
+        unmet: trip.choice && person.travel !== 'any' && trip.choice.mode !== person.travel ? person.travel : undefined,
+        parts: trip.choice && trip.choice.mode !== 'drive' ? trip.choice.parts : undefined, via: exact ? roads.slice(0, 3).join(', ') : '', exact,
         car: j.car && {
           driving: j.car.driver.id === person.id,
           with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id && !j.plan?.direct.includes(m.id)).map((m) => m.name),
