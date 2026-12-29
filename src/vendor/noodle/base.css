@@ -1,0 +1,459 @@
+/*
+ * Base styles: fonts and element defaults. Token values live in
+ * generated/tokens.css (built from src/ds/tokens); this file only uses them.
+ */
+/*
+ * Fonts ship with the design system (SIL Open Font License, see fonts/OFL-*.txt),
+ * so screens and printed PDFs look the same with no network: air-gapped installs
+ * get them too. Variable weight, Latin and Latin Extended.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-latin-wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-latin-ext-wght.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("./fonts/jetbrains-mono-latin-wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Lato (SIL OFL, fonts/OFL-Lato.txt) for the Royal Navy Design System
+   brand. Static 400 and 700, Latin; each file covers a weight
+   range so 500 and 600 map to a real face instead of a synthesised one. */
+@font-face {
+  font-family: "Lato";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 500;
+  src: url("./fonts/lato-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Lato";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600 900;
+  src: url("./fonts/lato-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* --font-sans is also set per brand (generated/tokens.css, from tokens/brands.ts). */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* No ligatures in code: JetBrains Mono would draw <!-- and --> (and ->, !=, >=) as
+     arrows and symbols, where the exact characters matter (FB-075). */
+  --font-mono--font-feature-settings: "liga" 0, "calt" 0;
+  --animate-spin: spin 0.8s linear infinite;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-surface-0 text-fg font-sans text-xs antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Code shows the characters typed, not ligatures, with or without font-mono (FB-075). */
+  code,
+  kbd,
+  samp,
+  pre,
+  .font-mono {
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
+  /* Numbers line up in columns everywhere. */
+  table,
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+  }
+  /* A brand wrapper (data-brand on any element) re-applies the brand's font;
+     font-family inherits as a resolved value, so it must be set again here. */
+  [data-brand] {
+    font-family: var(--font-sans);
+  }
+  ::selection {
+    background: var(--primary-soft);
+  }
+  /* Safari fills an empty date or time with a sample (today, 12:30), which reads as an answer (FB-407).
+     Leave it blank until someone is in the field. Only Safari supports hanging-punctuation. */
+  @supports (hanging-punctuation: first) {
+    [data-empty-moment]:not(:focus)::-webkit-datetime-edit {
+      opacity: 0;
+    }
+  }
+}
+
+/* Windows high contrast. The tokens become system colours (FORCED_COLORS in
+   tokens/semantic.ts), which keeps fills; tints are lost, so whatever a tint
+   marked as chosen gets an outline instead (FB-320). Focus keeps its own
+   outline. A ticked grid row has its checkbox; the active row's outline comes
+   from Table and DataGrid. */
+@media (forced-colors: active) {
+  :is(
+    [aria-selected="true"],
+    [aria-pressed="true"],
+    [role="radio"][aria-checked="true"]:not([data-checked]),
+    [aria-current]:not([aria-current="false"], [aria-current="step"])
+  ):not(:focus-visible, [aria-multiselectable="true"] [role="row"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* Shadows are dropped too: a popup, dialog or toast needs an edge. */
+  :is([class*="shadow-elevation-2"], [class*="shadow-elevation-3"]):not(:focus-visible) {
+    outline: 1px solid CanvasText;
+  }
+  /* Text on a fill: the browser would paint a page-coloured plate behind it, hiding HighlightText.
+     Both colours are system ones already, so take them as they are. */
+  :is(
+    [class*="text-primary-fg"], [class*="text-success-fg"], [class*="text-warning-fg"],
+    [class*="text-danger-fg"], [class*="text-info-fg"]
+  ) {
+    forced-color-adjust: none;
+  }
+  :is([data-highlighted], [data-selected="true"])[class*="text-primary-fg"] * {
+    color: inherit;
+  }
+}
+
+/* Inline annotations (Annotations): drawn with the CSS Custom Highlight API,
+   so the DOM is untouched. Text keeps its own colour on the warning tint
+   (fg, fg-muted and primary-text on warning-soft are in contrast.ts). The
+   active one adds a heavier underline, so it never relies on colour alone. */
+::highlight(noodle-annotation) {
+  background-color: var(--warning-soft);
+  text-decoration: underline 1px var(--warning);
+}
+::highlight(noodle-annotation-active) {
+  background-color: var(--warning-soft);
+  text-decoration: underline 3px var(--warning-text);
+}
+
+/* MapLibre controls in Noodle colours: put .noodle-map on the map container
+   (Map does). Ships with the system so a vendored copy gets it. */
+.noodle-map .maplibregl-ctrl-group {
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+.noodle-map .maplibregl-ctrl-group button + button {
+  border-top-color: var(--line);
+}
+/* Noodle's focus ring, not MapLibre's light-blue glow (under 3:1 on light surfaces). */
+.noodle-map .maplibregl-ctrl button:focus,
+.noodle-map .maplibregl-ctrl a:focus {
+  box-shadow: none;
+}
+.noodle-map .maplibregl-ctrl button:focus-visible,
+.noodle-map .maplibregl-ctrl a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* MapLibre draws control icons as dark background images: invert them on dark
+   surfaces. (A background shorthand here would erase the icon itself.) */
+[data-theme="dark"] .noodle-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(0.9);
+}
+/* Opaque, and the compact (narrow-width) variant too: MapLibre's default is
+   white, and text over map tiles has to pass at its worst point. */
+.noodle-map .maplibregl-ctrl-attrib,
+.noodle-map .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: var(--surface-1);
+  color: var(--fg-subtle);
+  font-size: var(--text-2xs);
+}
+.noodle-map .maplibregl-ctrl-attrib a {
+  color: var(--fg-muted);
+}
+/* Place names on a street basemap (htmlLabels halo): an outline in the land colour, so a name reads over a road (FB-105). */
+.noodle-map-halo {
+  text-shadow: 0 0 2px var(--surface-1), 0 0 2px var(--surface-1), 0 0 3px var(--surface-1), 0 0 4px var(--surface-1);
+}
+[data-theme="dark"] .noodle-map .maplibregl-ctrl-attrib-button {
+  filter: invert(1) brightness(0.9);
+}
+
+/* Print (FB-027): a Noodle page on paper, without the app around it.
+   - Colours: the light tokens whatever the theme, and the page box from the
+     print tokens (both in generated/tokens.css).
+   - data-print="hide": chrome (AppShell's bars, list toolbars, pagers, PrintButton).
+     data-print="only": shown on paper only (a list's "Filtered view" line).
+     data-print="flow": scrolls on screen, runs across pages on paper.
+     data-print="keep": never split across pages. data-print="links": print link addresses inside.
+   - MarkingBanner is fixed to the page edges in print, so it repeats on every
+     page; the body keeps room for it at the top and bottom of every page
+     (box-decoration-break: clone repeats the padding on each page).
+   - Table rows, charts and images don't split; table headers repeat; headings
+     stay with what follows. (Not figures: a figure can be taller than a page.)
+   - An external link in running text (main, .noodle-content) prints its address.
+   - Disclosure (FB-065) prints its body even when closed, where the browser
+     supports ::details-content (it also opens itself on beforeprint).
+   - Report content (.noodle-content, FB-070): figures, details, pre and quotes
+     kept whole; closed <details> print open.
+   The contract other renderers match (a server-side PDF) is in TOKENS-CONTRACT.md. */
+@media not print {
+  [data-print='only'] { display: none !important; }
+}
+@media print {
+  [data-print='hide'] { display: none !important; }
+  html, body, #root, [data-print='flow'] { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body:has([data-marking-banner='top']) {
+    padding-top: var(--print-banner-space);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  body:has([data-marking-banner='bottom']) {
+    padding-bottom: var(--print-banner-space);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  tr, [data-row], img, svg, [role='img'], [data-chart], [data-print='keep'] { break-inside: avoid; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; }
+  p, li { orphans: 3; widows: 3; }
+  /* Report content (FB-070): inside .noodle-content a figure, details block,
+     code block or quote prints whole where it fits on a page (break-inside is
+     a preference: one taller than the page area still breaks), and a caption
+     stays with its table. Tables themselves may break between rows; put
+     data-print="keep" on one to keep it whole. */
+  .noodle-content :is(figure, details, pre, blockquote) { break-inside: avoid; }
+  .noodle-content caption { break-after: avoid; }
+  /* Folded content prints open, also without usePrint (browsers with
+     ::details-content: Chrome 131, Safari 18.4, Firefox 143). */
+  details::details-content { content-visibility: visible; }
+  :is(main, .noodle-content, [data-print='links']) a[href^='http']:not([data-print-url='none'])::after {
+    content: " (" attr(href) ")";
+    color: var(--fg-muted);
+    font-size: var(--text-2xs);
+    overflow-wrap: anywhere;
+  }
+  [data-disclosure]::details-content { content-visibility: visible; display: block; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* Map (FB-027): no zoom or fullscreen buttons on paper; the keys and attribution stay. */
+  .noodle-map .maplibregl-ctrl-top-right, .noodle-map-features { display: none !important; }
+  /* The attribution prints in full, folded or not: a map licence (OpenStreetMap's) asks for it (FB-105). */
+  .noodle-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { display: block; }
+  .noodle-map .maplibregl-ctrl-attrib-button { display: none; }
+}
+
+/* Canvas: an edge that carries a run in progress. The dashes flow towards the
+   arrow; under reduced motion the durations are 0 and the dashes stand still. */
+@keyframes noodle-edge-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.noodle-edge-flow {
+  stroke-dasharray: 6 4;
+  animation: noodle-edge-flow calc(var(--duration-slow) * 4) linear infinite;
+}
+
+/* BackdropClear: one faded patch per direct child. Backgrounds and shadows paint before any text, so a patch never covers a neighbour. */
+[data-backdrop-clear] { --clear: color-mix(in oklch, var(--surface-0) 25%, transparent); }
+[data-backdrop-clear='1'] { --clear: color-mix(in oklch, var(--surface-1) 25%, transparent); }
+[data-backdrop-clear='2'] { --clear: color-mix(in oklch, var(--surface-2) 25%, transparent); }
+[data-backdrop-clear] > * {
+  width: fit-content;
+  background-color: var(--clear);
+  box-shadow: 0 0 10px 8px var(--clear);
+}
+
+/*
+ * Content style (FB-046): put class="noodle-content" on a wrapper (or on the
+ * <body> of a sandboxed srcdoc frame) and the plain HTML inside it gets
+ * Noodle's dense look: headings, text, links, lists, tables, code, quotes,
+ * rules, form controls and details. Tokens only, no inline styles and nothing
+ * fetched, so it works under a strict Content Security Policy.
+ *
+ * Opt-in: nothing outside .noodle-content changes. In @layer components, so it
+ * beats Tailwind's preflight and loses to utility classes on the same element.
+ * Element selectors sit in :where(), so a class inside (the GOV.UK layer in
+ * content-govuk.css, or your own) wins without !important.
+ *
+ * Figures: put data-numeric on a <td> or <th> to right-align it with tabular
+ * figures (Noodle's rule 9). Everything else in a table aligns left.
+ * Docs: Foundations, Content style (#/design/foundations/content-style).
+ */
+@layer components {
+  .noodle-content {
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    overflow-wrap: break-word;
+  }
+  /* Reading text (FB-152): reports and documents people read end to end use the
+     reading role, 16px / 12pt, instead of the 14px workspace body. */
+  .noodle-content:where([data-reading]) {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  /* Headings: hierarchy from size and weight, as SafeHtml and Markdown draw them. */
+  .noodle-content :where(h1, h2, h3, h4, h5, h6) {
+    color: var(--fg);
+    font-weight: var(--font-weight-semibold);
+    margin: calc(var(--spacing) * 4) 0 calc(var(--spacing) * 2);
+    text-wrap: balance;
+  }
+  .noodle-content :where(h1) { font-size: var(--text-xl); line-height: var(--text-xl--line-height); }
+  .noodle-content :where(h2) { font-size: var(--text-lg); line-height: var(--text-lg--line-height); }
+  .noodle-content :where(h3) { font-size: var(--text-md); line-height: var(--text-md--line-height); }
+  .noodle-content :where(h4) { font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
+  .noodle-content :where(h5, h6) { font-size: var(--text-xs); line-height: var(--text-xs--line-height); }
+  .noodle-content :where(h6) { color: var(--fg-muted); }
+  .noodle-content > :where(:first-child) { margin-top: 0; }
+
+  /* Text. */
+  .noodle-content :where(p, ul, ol, dl, table, pre, blockquote, figure, details, fieldset) {
+    margin: 0 0 calc(var(--spacing) * 3);
+  }
+  .noodle-content :where(small) { color: var(--fg-muted); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); }
+  .noodle-content :where(strong, b) { font-weight: var(--font-weight-semibold); }
+  .noodle-content :where(mark) { background: var(--warning-soft); color: var(--fg); }
+  .noodle-content :where(abbr[title]) { text-decoration: underline dotted; }
+  .noodle-content :where(a) {
+    color: var(--primary-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .noodle-content :where(a:hover) { text-decoration-thickness: 2px; }
+  .noodle-content :where(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
+  .noodle-content :where(img, svg, video) { max-width: 100%; height: auto; }
+  .noodle-content :where(figcaption) { color: var(--fg-muted); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); margin-top: var(--spacing); }
+
+  /* Lists. */
+  .noodle-content :where(ul, ol) { padding-left: calc(var(--spacing) * 5); }
+  .noodle-content :where(ul) { list-style: disc; }
+  .noodle-content :where(ol) { list-style: decimal; }
+  .noodle-content :where(li) { margin-bottom: var(--spacing); }
+  .noodle-content :where(li > ul, li > ol) { margin: var(--spacing) 0 0; }
+  .noodle-content :where(li::marker) { color: var(--fg-muted); }
+  .noodle-content :where(dt) { font-weight: var(--font-weight-semibold); }
+  .noodle-content :where(dd) { margin: 0 0 calc(var(--spacing) * 2) calc(var(--spacing) * 4); }
+
+  /* Tables: dense rows, a stronger rule under the header, figures right-aligned with data-numeric. */
+  .noodle-content :where(table) {
+    border-collapse: collapse;
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+  .noodle-content :where(caption) {
+    caption-side: top;
+    text-align: left;
+    font-weight: var(--font-weight-semibold);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    padding-bottom: calc(var(--spacing) * 2);
+  }
+  .noodle-content :where(th, td) {
+    height: var(--size-row);
+    padding: var(--spacing) calc(var(--spacing) * 2);
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line);
+  }
+  .noodle-content :where(th) { font-weight: var(--font-weight-semibold); }
+  .noodle-content :where(thead th, thead td) { vertical-align: bottom; border-bottom-color: var(--line-strong); white-space: nowrap; }
+  .noodle-content :where(td[data-numeric], th[data-numeric]) { text-align: right; font-variant-numeric: tabular-nums; }
+  .noodle-content :where(tfoot td, tfoot th) { font-weight: var(--font-weight-semibold); border-bottom: 0; border-top: 1px solid var(--line-strong); }
+
+  /* Code. */
+  .noodle-content :where(code, kbd, samp, pre) { font-family: var(--font-mono); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); }
+  .noodle-content :where(code, kbd, samp) {
+    background: var(--surface-2);
+    color: var(--fg);
+    border-radius: var(--radius-sm);
+    padding: 0 var(--spacing);
+  }
+  .noodle-content :where(kbd) { border: 1px solid var(--line-strong); }
+  .noodle-content :where(pre) {
+    background: var(--surface-2);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .noodle-content :where(pre code) { background: none; padding: 0; }
+
+  /* Quotes and rules. */
+  .noodle-content :where(blockquote) {
+    border-left: 2px solid var(--line-strong);
+    padding-left: calc(var(--spacing) * 3);
+    color: var(--fg-muted);
+  }
+  .noodle-content :where(hr) { border: 0; border-top: 1px solid var(--line); margin: calc(var(--spacing) * 4) 0; }
+
+  /* Form controls: Noodle's field and button, at the density's control height. Buttons only when
+     unstyled (no class): a Noodle part's own buttons, such as a Table's sort headers, keep their look
+     inside report content (FB-243). */
+  .noodle-content :where(label) { font-weight: var(--font-weight-medium); }
+  .noodle-content :where(fieldset) { border: 0; padding: 0; min-width: 0; }
+  .noodle-content :where(legend) { font-weight: var(--font-weight-semibold); font-size: var(--text-sm); line-height: var(--text-sm--line-height); margin-bottom: calc(var(--spacing) * 2); }
+  .noodle-content :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"], [type="hidden"]), select, textarea) {
+    background: var(--field);
+    color: var(--fg);
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    padding: 0 calc(var(--spacing) * 2);
+    min-height: var(--size-control);
+    max-width: 100%;
+  }
+  .noodle-content :where(textarea) { padding: var(--spacing) calc(var(--spacing) * 2); min-height: calc(var(--size-control) * 2.5); }
+  .noodle-content :where(input, select, textarea)::placeholder { color: var(--fg-subtle); opacity: 1; }
+  .noodle-content :where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--primary); width: 1rem; height: 1rem; vertical-align: middle; }
+  .noodle-content :where(input[type="file"]) { font: inherit; color: var(--fg); }
+  .noodle-content :where(button, input[type="submit"], input[type="button"], input[type="reset"]):where(:not([class])) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing);
+    min-height: var(--size-control);
+    padding: 0 calc(var(--spacing) * 3);
+    background: var(--surface-2);
+    color: var(--fg);
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+  .noodle-content :where(button, input[type="submit"], input[type="button"], input[type="reset"]):where(:not([class])):hover { background: var(--surface-hover); }
+  .noodle-content :where(button, summary, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .noodle-content :where(input:not([type="submit"], [type="button"], [type="reset"], [type="file"], [type="image"]), select, textarea):focus-visible { outline: 3px solid var(--field-focus); outline-offset: 0; border-color: var(--field-focus-edge); }
+  /* Native marks take no border colour: the edge is a shadow, with the yellow outside it. */
+  .noodle-content :where(input:is([type="checkbox"], [type="radio"], [type="range"])):focus-visible { outline: 3px solid var(--field-focus); outline-offset: 2px; box-shadow: 0 0 0 2px var(--field-focus-edge); }
+  .noodle-content :where(input, select, textarea, button):disabled { color: var(--fg-disabled); cursor: not-allowed; }
+
+  /* Details: a disclosure with Noodle's summary and an indented body. */
+  .noodle-content :where(summary) { cursor: pointer; color: var(--primary-text); font-weight: var(--font-weight-medium); border-radius: var(--radius-sm); }
+  .noodle-content :where(details[open] > summary) { margin-bottom: calc(var(--spacing) * 2); }
+  .noodle-content :where(details > :not(summary)) { padding-left: calc(var(--spacing) * 4); border-left: 2px solid var(--line-strong); }
+}

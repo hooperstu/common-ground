@@ -1,0 +1,295 @@
+/*
+ * GOV.UK class names in Noodle's look (FB-046). Opt-in: import this file after
+ * base.css, and it only acts inside .noodle-content. Prototype pages written
+ * with GOV.UK Frontend's class names (govuk-heading-m, govuk-table,
+ * govuk-select, govuk-button, govuk-tag, govuk-summary-list, govuk-grid-row,
+ * govuk-!-margin-4…) then read as Noodle content: Noodle's tokens, type scale
+ * and density, not GOV.UK's colours, font or sizes. Nothing here is GOV.UK's
+ * code or artwork, and it is not the GOV.UK Design System: it maps names only.
+ *
+ * Plain CSS with tokens only: no inline styles, no url(), nothing fetched, so
+ * it works in a sandboxed srcdoc frame under a strict Content Security Policy.
+ * Spacing units 0-9 map onto Noodle's 4px steps (0, 4, 8, 12, 16, 20, 24, 32,
+ * 40, 48px), denser than GOV.UK's. Grid columns stack below 40.0625em, as GOV.UK's do.
+ * Docs: Foundations, Content style (#/design/foundations/content-style).
+ */
+@layer components {
+  /* Type */
+  .noodle-content .govuk-heading-xl { font-size: var(--text-xl); line-height: var(--text-xl--line-height); font-weight: var(--font-weight-semibold); margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-heading-l { font-size: var(--text-lg); line-height: var(--text-lg--line-height); font-weight: var(--font-weight-semibold); margin: 0 0 calc(var(--spacing) * 3); }
+  .noodle-content .govuk-heading-m { font-size: var(--text-md); line-height: var(--text-md--line-height); font-weight: var(--font-weight-semibold); margin: 0 0 calc(var(--spacing) * 2); }
+  .noodle-content .govuk-heading-s { font-size: var(--text-sm); line-height: var(--text-sm--line-height); font-weight: var(--font-weight-semibold); margin: 0 0 calc(var(--spacing) * 2); }
+  .noodle-content :is(.govuk-caption-xl, .govuk-caption-l) { display: block; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--text-sm--line-height); margin-bottom: var(--spacing); }
+  .noodle-content .govuk-caption-m { display: block; color: var(--fg-muted); font-size: var(--text-xs); line-height: var(--text-xs--line-height); margin-bottom: var(--spacing); }
+  .noodle-content :is(.govuk-body, .govuk-body-m) { font-size: var(--text-xs); line-height: var(--text-xs--line-height); margin: 0 0 calc(var(--spacing) * 3); }
+  .noodle-content :is(.govuk-body-l, .govuk-body-lead) { font-size: var(--text-sm); line-height: var(--text-sm--line-height); margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-body-s { font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); margin: 0 0 calc(var(--spacing) * 2); }
+  .noodle-content .govuk-hint { color: var(--fg-muted); font-size: var(--text-2xs); line-height: var(--text-2xs--line-height); margin-bottom: var(--spacing); }
+  .noodle-content .govuk-link { color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; }
+  .noodle-content .govuk-link:hover { text-decoration-thickness: 2px; }
+  .noodle-content .govuk-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .noodle-content .govuk-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%) !important; white-space: nowrap !important; border: 0 !important; }
+
+  /* Lists and breaks */
+  .noodle-content .govuk-list { list-style: none; padding-left: 0; margin: 0 0 calc(var(--spacing) * 3); }
+  .noodle-content .govuk-list--bullet { list-style: disc; padding-left: calc(var(--spacing) * 5); }
+  .noodle-content .govuk-list--number { list-style: decimal; padding-left: calc(var(--spacing) * 5); }
+  .noodle-content .govuk-list--spaced > li { margin-bottom: calc(var(--spacing) * 2); }
+  .noodle-content .govuk-section-break { border: 0; margin: 0; }
+  .noodle-content .govuk-section-break--visible { border-top: 1px solid var(--line); }
+  .noodle-content .govuk-section-break--m { margin: calc(var(--spacing) * 3) 0; }
+  .noodle-content .govuk-section-break--l { margin: calc(var(--spacing) * 5) 0; }
+  .noodle-content .govuk-section-break--xl { margin: calc(var(--spacing) * 8) 0; }
+  .noodle-content .govuk-inset-text { border-left: 2px solid var(--line-strong); padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3); margin: 0 0 calc(var(--spacing) * 3); }
+  .noodle-content .govuk-warning-text { display: flex; gap: calc(var(--spacing) * 2); align-items: flex-start; font-weight: var(--font-weight-semibold); margin: 0 0 calc(var(--spacing) * 3); }
+  .noodle-content .govuk-warning-text__icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--fg); color: var(--surface-0); font-weight: var(--font-weight-semibold); }
+
+  /* Tables */
+  .noodle-content .govuk-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-table__caption { caption-side: top; text-align: left; font-weight: var(--font-weight-semibold); padding-bottom: calc(var(--spacing) * 2); }
+  .noodle-content .govuk-table__caption--s { font-size: var(--text-xs); line-height: var(--text-xs--line-height); }
+  .noodle-content .govuk-table__caption--m { font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
+  .noodle-content :is(.govuk-table__caption--l, .govuk-table__caption--xl) { font-size: var(--text-md); line-height: var(--text-md--line-height); }
+  .noodle-content :is(.govuk-table__header, .govuk-table__cell) { height: var(--size-row); padding: var(--spacing) calc(var(--spacing) * 2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  .noodle-content .govuk-table__header { font-weight: var(--font-weight-semibold); }
+  .noodle-content .govuk-table__head .govuk-table__header { vertical-align: bottom; border-bottom-color: var(--line-strong); }
+  .noodle-content :is(.govuk-table__header--numeric, .govuk-table__cell--numeric) { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Summary list */
+  .noodle-content .govuk-summary-list { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-summary-list__row { display: table-row; border-bottom: 1px solid var(--line); }
+  .noodle-content .govuk-summary-list--no-border .govuk-summary-list__row { border-bottom: 0; }
+  .noodle-content :is(.govuk-summary-list__key, .govuk-summary-list__value, .govuk-summary-list__actions) { display: table-cell; padding: var(--spacing) calc(var(--spacing) * 2) var(--spacing) 0; vertical-align: top; margin: 0; }
+  .noodle-content .govuk-summary-list__key { width: 30%; font-weight: var(--font-weight-semibold); }
+  .noodle-content .govuk-summary-list__value > :last-child { margin-bottom: 0; }
+  .noodle-content .govuk-summary-list__actions { width: 20%; text-align: right; padding-right: 0; }
+  .noodle-content .govuk-summary-list__actions-list { list-style: none; margin: 0; padding: 0; }
+
+  /* Forms */
+  .noodle-content .govuk-form-group { margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-form-group--error { border-left: 2px solid var(--danger); padding-left: calc(var(--spacing) * 3); }
+  .noodle-content .govuk-label { display: block; font-weight: var(--font-weight-medium); margin-bottom: var(--spacing); }
+  .noodle-content .govuk-label--s { font-size: var(--text-xs); font-weight: var(--font-weight-semibold); }
+  .noodle-content .govuk-label--m { font-size: var(--text-sm); line-height: var(--text-sm--line-height); font-weight: var(--font-weight-semibold); }
+  .noodle-content :is(.govuk-label--l, .govuk-label--xl) { font-size: var(--text-md); line-height: var(--text-md--line-height); font-weight: var(--font-weight-semibold); }
+  .noodle-content .govuk-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .noodle-content .govuk-fieldset__legend { font-weight: var(--font-weight-semibold); margin-bottom: calc(var(--spacing) * 2); }
+  .noodle-content :is(.govuk-fieldset__legend--m, .govuk-fieldset__legend--l, .govuk-fieldset__legend--xl) { font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
+  .noodle-content .govuk-fieldset__heading { font: inherit; margin: 0; }
+  .noodle-content :is(.govuk-input, .govuk-select, .govuk-textarea) {
+    background: var(--field);
+    color: var(--fg);
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    padding: 0 calc(var(--spacing) * 2);
+    min-height: var(--size-control);
+    max-width: 100%;
+  }
+  .noodle-content .govuk-input, .noodle-content .govuk-textarea { width: 100%; }
+  .noodle-content .govuk-textarea { padding: var(--spacing) calc(var(--spacing) * 2); min-height: calc(var(--size-control) * 2.5); }
+    .noodle-content :is(.govuk-input--error, .govuk-select--error, .govuk-textarea--error) { border-color: var(--danger); }
+  .noodle-content :is(.govuk-input, .govuk-select, .govuk-textarea):focus-visible { outline: 3px solid var(--field-focus); outline-offset: 0; border-color: var(--field-focus-edge); }
+  .noodle-content .govuk-input--width-2 { max-width: 6ch; }
+  .noodle-content .govuk-input--width-3 { max-width: 8ch; }
+  .noodle-content .govuk-input--width-4 { max-width: 10ch; }
+  .noodle-content .govuk-input--width-5 { max-width: 12ch; }
+  .noodle-content .govuk-input--width-10 { max-width: 22ch; }
+  .noodle-content .govuk-input--width-20 { max-width: 42ch; }
+  .noodle-content .govuk-input--width-30 { max-width: 62ch; }
+  .noodle-content .govuk-error-message { display: block; color: var(--danger-text); font-weight: var(--font-weight-semibold); margin-bottom: var(--spacing); }
+  .noodle-content :is(.govuk-checkboxes__item, .govuk-radios__item) { display: flex; align-items: center; gap: calc(var(--spacing) * 2); min-height: var(--size-control); }
+  .noodle-content :is(.govuk-checkboxes__input, .govuk-radios__input) { accent-color: var(--primary); width: 1rem; height: 1rem; margin: 0; }
+  .noodle-content :is(.govuk-checkboxes__label, .govuk-radios__label) { font-weight: var(--font-weight-regular); }
+  .noodle-content .govuk-radios--inline { display: flex; flex-wrap: wrap; column-gap: calc(var(--spacing) * 4); }
+
+  /* Buttons: govuk-button is Noodle's solid primary (one per region); secondary is the neutral button; warning is danger. */
+  .noodle-content .govuk-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing);
+    min-height: var(--size-control);
+    padding: 0 calc(var(--spacing) * 3);
+    margin: 0 0 calc(var(--spacing) * 4);
+    background: var(--primary);
+    color: var(--primary-fg);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+  .noodle-content .govuk-button:hover { background: var(--primary-hover); }
+  .noodle-content .govuk-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .noodle-content .govuk-button--secondary { background: var(--surface-2); color: var(--fg); border-color: var(--line-field); }
+  .noodle-content .govuk-button--secondary:hover { background: var(--surface-hover); }
+  .noodle-content .govuk-button--warning { background: var(--danger); color: var(--danger-fg); }
+  .noodle-content .govuk-button--warning:hover { background: var(--danger-hover); }
+  .noodle-content :is(.govuk-button:disabled, .govuk-button--disabled, .govuk-button[aria-disabled="true"]) { background: var(--surface-2); color: var(--fg-disabled); border-color: var(--line); cursor: not-allowed; }
+  .noodle-content .govuk-button-group { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3); margin-bottom: calc(var(--spacing) * 4); }
+  .noodle-content .govuk-button-group > .govuk-button { margin-bottom: 0; }
+
+  /* Tags: a pill with intent text on its soft tint over an opaque base (as Noodle's Tag), so contrast holds on any row. */
+  .noodle-content .govuk-tag {
+    display: inline-block;
+    padding: 0 calc(var(--spacing) * 1.5);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    font-weight: var(--font-weight-medium);
+    max-width: 100%;
+    background-color: var(--surface-1);
+    background-image: linear-gradient(var(--primary-soft), var(--primary-soft));
+    color: var(--primary-text);
+  }
+  .noodle-content .govuk-tag--grey { background: var(--surface-2); color: var(--fg-muted); }
+  .noodle-content .govuk-tag--blue { background-color: var(--surface-1); background-image: linear-gradient(var(--primary-soft), var(--primary-soft)); color: var(--primary-text); }
+  .noodle-content .govuk-tag--light-blue { background-color: var(--surface-1); background-image: linear-gradient(var(--primary-soft), var(--primary-soft)); color: var(--primary-text); }
+  .noodle-content .govuk-tag--turquoise { background-color: var(--surface-1); background-image: linear-gradient(var(--primary-soft), var(--primary-soft)); color: var(--primary-text); }
+  .noodle-content .govuk-tag--purple { background-color: var(--surface-1); background-image: linear-gradient(var(--primary-soft), var(--primary-soft)); color: var(--primary-text); }
+  .noodle-content .govuk-tag--pink { background-color: var(--surface-1); background-image: linear-gradient(var(--primary-soft), var(--primary-soft)); color: var(--primary-text); }
+  .noodle-content .govuk-tag--green { background-color: var(--surface-1); background-image: linear-gradient(var(--success-soft), var(--success-soft)); color: var(--success-text); }
+  .noodle-content .govuk-tag--yellow { background-color: var(--surface-1); background-image: linear-gradient(var(--warning-soft), var(--warning-soft)); color: var(--warning-text); }
+  .noodle-content .govuk-tag--orange { background-color: var(--surface-1); background-image: linear-gradient(var(--warning-soft), var(--warning-soft)); color: var(--warning-text); }
+  .noodle-content .govuk-tag--red { background-color: var(--surface-1); background-image: linear-gradient(var(--danger-soft), var(--danger-soft)); color: var(--danger-text); }
+
+  /* Details */
+  .noodle-content .govuk-details { margin: 0 0 calc(var(--spacing) * 4); }
+  .noodle-content .govuk-details__summary { cursor: pointer; color: var(--primary-text); font-weight: var(--font-weight-medium); }
+  .noodle-content .govuk-details__summary-text { text-decoration: underline; text-underline-offset: 2px; }
+  .noodle-content .govuk-details__text { padding: calc(var(--spacing) * 2) 0 calc(var(--spacing) * 2) calc(var(--spacing) * 4); border-left: 2px solid var(--line-strong); }
+
+  /* Grid: columns stack on narrow screens, side by side from 40.0625em. */
+  .noodle-content .govuk-width-container { max-width: 60rem; margin: 0 auto; }
+  .noodle-content .govuk-main-wrapper { display: block; padding: calc(var(--spacing) * 4) 0; }
+  .noodle-content .govuk-grid-row { display: flex; flex-wrap: wrap; margin: 0 calc(var(--spacing) * -2); }
+  .noodle-content [class*="govuk-grid-column-"] { box-sizing: border-box; width: 100%; padding: 0 calc(var(--spacing) * 2); }
+  @media (min-width: 40.0625em) {
+    .noodle-content :is(.govuk-grid-column-one-quarter, .govuk-grid-column-one-quarter-from-desktop) { width: 25%; }
+    .noodle-content :is(.govuk-grid-column-one-third, .govuk-grid-column-one-third-from-desktop) { width: 33.3333%; }
+    .noodle-content :is(.govuk-grid-column-one-half, .govuk-grid-column-one-half-from-desktop) { width: 50%; }
+    .noodle-content :is(.govuk-grid-column-two-thirds, .govuk-grid-column-two-thirds-from-desktop) { width: 66.6667%; }
+    .noodle-content :is(.govuk-grid-column-three-quarters, .govuk-grid-column-three-quarters-from-desktop) { width: 75%; }
+    .noodle-content :is(.govuk-grid-column-full, .govuk-grid-column-full-from-desktop) { width: 100%; }
+  }
+
+  /* Overrides: govuk-!-* (they win, as GOV.UK's do) */
+  .noodle-content .govuk-\!-font-weight-regular { font-weight: var(--font-weight-regular) !important; }
+  .noodle-content .govuk-\!-font-weight-bold { font-weight: var(--font-weight-semibold) !important; }
+  .noodle-content .govuk-\!-text-align-left { text-align: left !important; }
+  .noodle-content .govuk-\!-text-align-centre { text-align: center !important; }
+  .noodle-content .govuk-\!-text-align-right { text-align: right !important; }
+  .noodle-content .govuk-\!-width-full { width: 100% !important; }
+  .noodle-content .govuk-\!-width-three-quarters { width: 75% !important; }
+  .noodle-content .govuk-\!-width-two-thirds { width: 66.66% !important; }
+  .noodle-content .govuk-\!-width-one-half { width: 50% !important; }
+  .noodle-content .govuk-\!-width-one-third { width: 33.33% !important; }
+  .noodle-content .govuk-\!-width-one-quarter { width: 25% !important; }
+  .noodle-content .govuk-\!-display-block { display: block !important; }
+  .noodle-content .govuk-\!-display-inline { display: inline !important; }
+  .noodle-content .govuk-\!-display-inline-block { display: inline-block !important; }
+  .noodle-content .govuk-\!-display-none { display: none !important; }
+  .noodle-content .govuk-\!-margin-0 { margin: 0 !important; }
+  .noodle-content .govuk-\!-margin-top-0 { margin-top: 0 !important; }
+  .noodle-content .govuk-\!-margin-right-0 { margin-right: 0 !important; }
+  .noodle-content .govuk-\!-margin-bottom-0 { margin-bottom: 0 !important; }
+  .noodle-content .govuk-\!-margin-left-0 { margin-left: 0 !important; }
+  .noodle-content .govuk-\!-margin-1 { margin: var(--spacing) !important; }
+  .noodle-content .govuk-\!-margin-top-1 { margin-top: var(--spacing) !important; }
+  .noodle-content .govuk-\!-margin-right-1 { margin-right: var(--spacing) !important; }
+  .noodle-content .govuk-\!-margin-bottom-1 { margin-bottom: var(--spacing) !important; }
+  .noodle-content .govuk-\!-margin-left-1 { margin-left: var(--spacing) !important; }
+  .noodle-content .govuk-\!-margin-2 { margin: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-margin-top-2 { margin-top: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-margin-right-2 { margin-right: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-margin-bottom-2 { margin-bottom: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-margin-left-2 { margin-left: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-margin-3 { margin: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-margin-top-3 { margin-top: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-margin-right-3 { margin-right: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-margin-bottom-3 { margin-bottom: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-margin-left-3 { margin-left: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-margin-4 { margin: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-margin-top-4 { margin-top: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-margin-right-4 { margin-right: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-margin-bottom-4 { margin-bottom: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-margin-left-4 { margin-left: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-margin-5 { margin: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-margin-top-5 { margin-top: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-margin-right-5 { margin-right: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-margin-bottom-5 { margin-bottom: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-margin-left-5 { margin-left: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-margin-6 { margin: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-margin-top-6 { margin-top: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-margin-right-6 { margin-right: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-margin-bottom-6 { margin-bottom: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-margin-left-6 { margin-left: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-margin-7 { margin: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-margin-top-7 { margin-top: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-margin-right-7 { margin-right: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-margin-bottom-7 { margin-bottom: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-margin-left-7 { margin-left: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-margin-8 { margin: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-margin-top-8 { margin-top: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-margin-right-8 { margin-right: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-margin-bottom-8 { margin-bottom: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-margin-left-8 { margin-left: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-margin-9 { margin: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-margin-top-9 { margin-top: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-margin-right-9 { margin-right: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-margin-bottom-9 { margin-bottom: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-margin-left-9 { margin-left: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-padding-0 { padding: 0 !important; }
+  .noodle-content .govuk-\!-padding-top-0 { padding-top: 0 !important; }
+  .noodle-content .govuk-\!-padding-right-0 { padding-right: 0 !important; }
+  .noodle-content .govuk-\!-padding-bottom-0 { padding-bottom: 0 !important; }
+  .noodle-content .govuk-\!-padding-left-0 { padding-left: 0 !important; }
+  .noodle-content .govuk-\!-padding-1 { padding: var(--spacing) !important; }
+  .noodle-content .govuk-\!-padding-top-1 { padding-top: var(--spacing) !important; }
+  .noodle-content .govuk-\!-padding-right-1 { padding-right: var(--spacing) !important; }
+  .noodle-content .govuk-\!-padding-bottom-1 { padding-bottom: var(--spacing) !important; }
+  .noodle-content .govuk-\!-padding-left-1 { padding-left: var(--spacing) !important; }
+  .noodle-content .govuk-\!-padding-2 { padding: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-padding-top-2 { padding-top: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-padding-right-2 { padding-right: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-padding-bottom-2 { padding-bottom: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-padding-left-2 { padding-left: calc(var(--spacing) * 2) !important; }
+  .noodle-content .govuk-\!-padding-3 { padding: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-padding-top-3 { padding-top: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-padding-right-3 { padding-right: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-padding-bottom-3 { padding-bottom: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-padding-left-3 { padding-left: calc(var(--spacing) * 3) !important; }
+  .noodle-content .govuk-\!-padding-4 { padding: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-padding-top-4 { padding-top: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-padding-right-4 { padding-right: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-padding-bottom-4 { padding-bottom: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-padding-left-4 { padding-left: calc(var(--spacing) * 4) !important; }
+  .noodle-content .govuk-\!-padding-5 { padding: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-padding-top-5 { padding-top: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-padding-right-5 { padding-right: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-padding-bottom-5 { padding-bottom: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-padding-left-5 { padding-left: calc(var(--spacing) * 5) !important; }
+  .noodle-content .govuk-\!-padding-6 { padding: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-padding-top-6 { padding-top: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-padding-right-6 { padding-right: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-padding-bottom-6 { padding-bottom: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-padding-left-6 { padding-left: calc(var(--spacing) * 6) !important; }
+  .noodle-content .govuk-\!-padding-7 { padding: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-padding-top-7 { padding-top: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-padding-right-7 { padding-right: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-padding-bottom-7 { padding-bottom: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-padding-left-7 { padding-left: calc(var(--spacing) * 8) !important; }
+  .noodle-content .govuk-\!-padding-8 { padding: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-padding-top-8 { padding-top: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-padding-right-8 { padding-right: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-padding-bottom-8 { padding-bottom: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-padding-left-8 { padding-left: calc(var(--spacing) * 10) !important; }
+  .noodle-content .govuk-\!-padding-9 { padding: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-padding-top-9 { padding-top: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-padding-right-9 { padding-right: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-padding-bottom-9 { padding-bottom: calc(var(--spacing) * 12) !important; }
+  .noodle-content .govuk-\!-padding-left-9 { padding-left: calc(var(--spacing) * 12) !important; }
+}

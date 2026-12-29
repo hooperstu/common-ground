@@ -1,0 +1,5373 @@
+{
+ "$schema": "./meta-model.schema.json",
+ "ontology": "noodle.ontology/1",
+ "namespace": "core",
+ "version": "0.1.0",
+ "owner": "Noodle Platform",
+ "description": "The platform's core kinds. Apps (Work, Know, Fleet, others) register their own kinds in their own namespace at runtime; see README.md.",
+ "layers": {
+  "access": {
+   "label": "People and access"
+  },
+  "soup": {
+   "label": "Noodle Soup: data lake"
+  },
+  "studio": {
+   "label": "Studio"
+  },
+  "reports": {
+   "label": "Reports"
+  },
+  "ops": {
+   "label": "Operations"
+  },
+  "audit": {
+   "label": "Audit"
+  },
+  "platform": {
+   "label": "Platform"
+  }
+ },
+ "kinds": {
+  "access.compartment": {
+   "label": "Compartment",
+   "plural": "Compartments",
+   "layer": "access",
+   "icon": "shield",
+   "system": true,
+   "source": {
+    "service": "access-service",
+    "contract": "K-02"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "provisioning",
+       "label": "Provisioning"
+      },
+      {
+       "value": "open",
+       "label": "Open",
+       "intent": "success"
+      },
+      {
+       "value": "closed",
+       "label": "Closed",
+       "intent": "none"
+      },
+      {
+       "value": "purging",
+       "label": "Purging",
+       "intent": "danger"
+      },
+      {
+       "value": "purged",
+       "label": "Purged",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "handle",
+     "label": "Handle",
+     "kind": "identifier"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "base",
+       "label": "Base"
+      },
+      {
+       "value": "joint",
+       "label": "Joint"
+      }
+     ]
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "members",
+     "label": "Members",
+     "kind": "number",
+     "editable": false
+    },
+    {
+     "key": "lake_size",
+     "label": "Lake size",
+     "kind": "bytes"
+    },
+    {
+     "key": "created",
+     "label": "Created",
+     "kind": "timestamp"
+    },
+    {
+     "key": "updated",
+     "label": "Updated",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "self",
+    "hidden": "not_found",
+    "comments": false,
+    "note": "A compartment's label is itself. People without clearance never see that it exists; access managers see it without seeing its data."
+   },
+   "permissions": {
+    "list": "compartment.list_all",
+    "view": "compartment.list_all",
+    "create": "compartment.create",
+    "edit": "compartment.edit"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "provisioning",
+      "label": "Provisioning",
+      "category": "in_progress"
+     },
+     {
+      "value": "open",
+      "label": "Open",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "closed",
+      "label": "Closed",
+      "category": "done",
+      "intent": "none"
+     },
+     {
+      "value": "purging",
+      "label": "Purging",
+      "category": "in_progress",
+      "intent": "danger"
+     },
+     {
+      "value": "purged",
+      "label": "Purged",
+      "category": "done",
+      "intent": "danger"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "close",
+     "label": "Close",
+     "from": [
+      "open"
+     ],
+     "to": "closed",
+     "permission": "compartment.close",
+     "confirm": "Running work in this compartment stops within 60 seconds.",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "reopen",
+     "label": "Reopen",
+     "from": [
+      "closed"
+     ],
+     "to": "open",
+     "permission": "compartment.reopen",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "request_purge",
+     "label": "Request purge",
+     "from": [
+      "closed"
+     ],
+     "to": "purging",
+     "permission": "compartment.purge.request",
+     "intent": "danger",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ],
+     "verify": "step_up",
+     "approval": {
+      "permission": "compartment.purge.confirm",
+      "not_requester": true
+     }
+    }
+   ],
+   "actions": [
+    {
+     "id": "edit",
+     "label": "Edit",
+     "permission": "compartment.edit"
+    }
+   ]
+  },
+  "access.person": {
+   "label": "Person",
+   "plural": "People",
+   "layer": "access",
+   "icon": "user",
+   "system": true,
+   "source": {
+    "service": "access-service",
+    "contract": "K-02"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "email",
+     "label": "Email",
+     "kind": "identifier"
+    },
+    {
+     "key": "roles",
+     "label": "Roles",
+     "kind": "labels"
+    },
+    {
+     "key": "clearance",
+     "label": "Clearance",
+     "kind": "marking"
+    },
+    {
+     "key": "account_state",
+     "label": "Account",
+     "kind": "option",
+     "options": [
+      {
+       "value": "unbound",
+       "label": "Not signed in yet"
+      },
+      {
+       "value": "active",
+       "label": "Active"
+      },
+      {
+       "value": "disabled",
+       "label": "Disabled"
+      },
+      {
+       "value": "pending_confirmation",
+       "label": "Waiting for confirmation"
+      }
+     ]
+    },
+    {
+     "key": "hold",
+     "label": "Access hold",
+     "kind": "option",
+     "options": [
+      {
+       "value": "none",
+       "label": "None"
+      },
+      {
+       "value": "held",
+       "label": "Held"
+      },
+      {
+       "value": "awaiting_confirmation",
+       "label": "Awaiting confirmation"
+      },
+      {
+       "value": "lifted",
+       "label": "Lifted"
+      }
+     ]
+    },
+    {
+     "key": "last_seen",
+     "label": "Last signed in",
+     "kind": "timestamp"
+    },
+    {
+     "key": "created",
+     "label": "Created",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "note": "Clearance is shown only to access managers, auditors and the person themselves; to others it is withheld."
+   },
+   "permissions": {
+    "list": "account.list",
+    "view": "account.view",
+    "create": "account.create",
+    "edit": "account.edit"
+   },
+   "versioned": false,
+   "status": {
+    "field": "account_state",
+    "values": [
+     {
+      "value": "unbound",
+      "label": "Not signed in yet",
+      "category": "todo"
+     },
+     {
+      "value": "active",
+      "label": "Active",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "disabled",
+      "label": "Disabled",
+      "category": "done",
+      "intent": "danger"
+     },
+     {
+      "value": "pending_confirmation",
+      "label": "Waiting for confirmation",
+      "category": "todo",
+      "intent": "warning"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "disable",
+     "label": "Disable",
+     "from": [
+      "active",
+      "unbound"
+     ],
+     "to": "disabled",
+     "permission": "account.disable",
+     "intent": "danger",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "enable",
+     "label": "Enable",
+     "from": [
+      "disabled"
+     ],
+     "to": "active",
+     "permission": "account.edit",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    }
+   ],
+   "actions": [
+    {
+     "id": "assign_roles",
+     "label": "Change roles",
+     "permission": "role.assign",
+     "verify": "step_up"
+    },
+    {
+     "id": "lift_hold",
+     "label": "Lift access hold",
+     "permission": "access_hold.lift",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    },
+    {
+     "id": "credential_reset",
+     "label": "Record a credential reset",
+     "permission": "account.report_credential_reset",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    }
+   ]
+  },
+  "access.role": {
+   "label": "Role",
+   "plural": "Roles",
+   "layer": "access",
+   "icon": "badge",
+   "system": true,
+   "source": {
+    "service": "access-service",
+    "contract": "F-06 actions.json roles"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "code",
+     "label": "Code",
+     "kind": "identifier"
+    },
+    {
+     "key": "alone",
+     "label": "Must be held alone",
+     "kind": "option",
+     "options": [
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ]
+    },
+    {
+     "key": "data",
+     "label": "Sees data",
+     "kind": "option",
+     "options": [
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ]
+    },
+    {
+     "key": "description",
+     "label": "What it allows",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "readonly": true,
+    "note": "The seven roles are fixed by the policy model; apps may not register roles."
+   },
+   "permissions": {
+    "list": "account.list",
+    "view": "account.list"
+   },
+   "versioned": false
+  },
+  "access.membership": {
+   "label": "Membership",
+   "plural": "Memberships",
+   "layer": "access",
+   "icon": "key",
+   "system": true,
+   "source": {
+    "service": "access-service",
+    "contract": "K-02"
+   },
+   "title": {
+    "key": "title",
+    "label": "Membership",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "person",
+     "label": "Person",
+     "kind": "reference",
+     "ref": "access.person"
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment"
+    },
+    {
+     "key": "granted_by",
+     "label": "Granted by",
+     "kind": "person"
+    },
+    {
+     "key": "granted",
+     "label": "Granted",
+     "kind": "timestamp"
+    },
+    {
+     "key": "expires",
+     "label": "Expires",
+     "kind": "date"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "note": "Takes effect on running work within 60 seconds (event access.membership_changed)."
+   },
+   "permissions": {
+    "list": "membership.list_all",
+    "view": "membership.list_all",
+    "create": "membership.grant"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "revoke",
+     "label": "Revoke",
+     "permission": "membership.revoke",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    }
+   ]
+  },
+  "access.team": {
+   "label": "Team",
+   "plural": "Teams",
+   "layer": "access",
+   "icon": "users",
+   "system": true,
+   "source": {
+    "store": "ledger"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "lead",
+     "label": "Lead",
+     "kind": "person"
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    },
+    {
+     "key": "members",
+     "label": "Members",
+     "kind": "number",
+     "editable": false
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": true,
+    "note": "A working group for apps (Work, Know). Grants nothing: access comes only from memberships."
+   },
+   "permissions": {
+    "list": "account.view_own",
+    "view": "account.view_own",
+    "create": "ontology.record.create",
+    "edit": "ontology.record.edit"
+   },
+   "versioned": false
+  },
+  "access.label": {
+   "label": "Label",
+   "plural": "Labels",
+   "layer": "access",
+   "icon": "tag",
+   "system": true,
+   "source": {
+    "service": "label-registry",
+    "contract": "K-03, F-10"
+   },
+   "title": {
+    "key": "title",
+    "label": "Marking line",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "compartments",
+     "label": "Compartments",
+     "kind": "references",
+     "ref": "access.compartment"
+    },
+    {
+     "key": "subject",
+     "label": "Labels",
+     "kind": "reference",
+     "ref": "*"
+    }
+   ],
+   "policy": {
+    "label": "self",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true,
+    "note": "Read-only view of the label registry. Labels only rise (raise needs report_version.raise_label)."
+   },
+   "permissions": {
+    "list": "internal.see",
+    "view": "internal.see"
+   },
+   "versioned": false
+  },
+  "soup.lake": {
+   "label": "Lake",
+   "plural": "Lakes",
+   "layer": "soup",
+   "icon": "waves",
+   "system": true,
+   "source": {
+    "service": "catalogue",
+    "contract": "K-18 /data/v1/ops/lakes"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "provisioning",
+       "label": "Provisioning"
+      },
+      {
+       "value": "open",
+       "label": "Open",
+       "intent": "success"
+      },
+      {
+       "value": "closed",
+       "label": "Closed"
+      },
+      {
+       "value": "restoring",
+       "label": "Restoring",
+       "intent": "warning"
+      },
+      {
+       "value": "migrating",
+       "label": "Migrating",
+       "intent": "warning"
+      },
+      {
+       "value": "purged",
+       "label": "Purged",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "tables",
+     "label": "Tables",
+     "kind": "number"
+    },
+    {
+     "key": "size",
+     "label": "Size",
+     "kind": "bytes"
+    },
+    {
+     "key": "snapshots",
+     "label": "Snapshots kept",
+     "kind": "number"
+    },
+    {
+     "key": "last_compaction",
+     "label": "Last compaction",
+     "kind": "timestamp"
+    },
+    {
+     "key": "last_backup",
+     "label": "Last backup",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "inCompartment",
+    "hidden": "not_found",
+    "comments": false
+   },
+   "permissions": {
+    "list": "table.list",
+    "view": "table.list"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "provisioning",
+      "label": "Provisioning",
+      "category": "in_progress"
+     },
+     {
+      "value": "open",
+      "label": "Open",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "closed",
+      "label": "Closed",
+      "category": "done"
+     },
+     {
+      "value": "restoring",
+      "label": "Restoring",
+      "category": "in_progress",
+      "intent": "warning"
+     },
+     {
+      "value": "migrating",
+      "label": "Migrating",
+      "category": "in_progress",
+      "intent": "warning"
+     },
+     {
+      "value": "purged",
+      "label": "Purged",
+      "category": "done",
+      "intent": "danger"
+     }
+    ]
+   }
+  },
+  "soup.table": {
+   "label": "Table",
+   "plural": "Tables",
+   "layer": "soup",
+   "icon": "table",
+   "system": true,
+   "source": {
+    "service": "catalogue+query",
+    "contract": "K-17, K-18"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "path",
+     "label": "Path",
+     "kind": "identifier"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true,
+     "placement": "header"
+    },
+    {
+     "key": "layer",
+     "label": "Layer",
+     "kind": "option",
+     "placement": "header",
+     "options": [
+      {
+       "value": "raw",
+       "label": "Raw"
+      },
+      {
+       "value": "staging",
+       "label": "Staging"
+      },
+      {
+       "value": "marts",
+       "label": "Marts"
+      },
+      {
+       "value": "seeds",
+       "label": "Seeds"
+      },
+      {
+       "value": "reference",
+       "label": "Reference"
+      }
+     ]
+    },
+    {
+     "key": "table_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "table",
+       "label": "Table"
+      },
+      {
+       "value": "view",
+       "label": "View"
+      }
+     ]
+    },
+    {
+     "key": "rows",
+     "label": "Rows",
+     "kind": "number"
+    },
+    {
+     "key": "size",
+     "label": "Size",
+     "kind": "bytes"
+    },
+    {
+     "key": "freshness",
+     "label": "Freshness",
+     "kind": "option",
+     "filter": true,
+     "options": [
+      {
+       "value": "fresh",
+       "label": "Fresh",
+       "intent": "success"
+      },
+      {
+       "value": "stale",
+       "label": "Stale",
+       "intent": "warning"
+      },
+      {
+       "value": "empty",
+       "label": "Empty"
+      },
+      {
+       "value": "unknown",
+       "label": "Unknown"
+      }
+     ]
+    },
+    {
+     "key": "freshness_sla",
+     "label": "Freshness target",
+     "kind": "duration"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    },
+    {
+     "key": "tags",
+     "label": "Tags",
+     "kind": "labels"
+    },
+    {
+     "key": "columns",
+     "label": "Columns",
+     "kind": "schema"
+    },
+    {
+     "key": "current_snapshot",
+     "label": "Current snapshot",
+     "kind": "reference",
+     "ref": "soup.snapshot"
+    },
+    {
+     "key": "updated",
+     "label": "Data updated",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true,
+    "field_policy": "Columns marked with a stricter compartment are withheld, not removed."
+   },
+   "permissions": {
+    "list": "table.list",
+    "view": "table.describe",
+    "preview": "table.preview",
+    "query": "table.query"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "preview",
+     "label": "Preview",
+     "permission": "table.preview"
+    },
+    {
+     "id": "query",
+     "label": "Query",
+     "permission": "table.query"
+    },
+    {
+     "id": "open_in_studio",
+     "label": "Open in Studio",
+     "permission": "workspace.use"
+    },
+    {
+     "id": "describe",
+     "label": "Describe",
+     "permission": "table.describe"
+    },
+    {
+     "id": "drop",
+     "label": "Drop",
+     "permission": "pipeline.repair",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     },
+     "verify": "step_up"
+    }
+   ],
+   "tabs": [
+    "preview",
+    "columns",
+    "tests",
+    "lineage",
+    "snapshots",
+    "history"
+   ]
+  },
+  "soup.column": {
+   "label": "Column",
+   "plural": "Columns",
+   "layer": "soup",
+   "icon": "columns",
+   "system": true,
+   "source": {
+    "service": "catalogue",
+    "contract": "K-17 /data/v1/schema"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "table",
+     "label": "Table",
+     "kind": "reference",
+     "ref": "soup.table"
+    },
+    {
+     "key": "type",
+     "label": "Type",
+     "kind": "identifier"
+    },
+    {
+     "key": "nullable",
+     "label": "Nullable",
+     "kind": "option",
+     "options": [
+      {
+       "value": "yes",
+       "label": "Yes"
+      },
+      {
+       "value": "no",
+       "label": "No"
+      }
+     ]
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "nulls",
+     "label": "Nulls",
+     "kind": "number",
+     "unit": "%"
+    },
+    {
+     "key": "distinct",
+     "label": "Distinct values",
+     "kind": "number"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "columnOf",
+    "hidden": "not_found",
+    "comments": false,
+    "note": "A column may carry a stricter label than its table; then its values are withheld."
+   },
+   "permissions": {
+    "list": "table.describe",
+    "view": "table.describe"
+   },
+   "versioned": false
+  },
+  "soup.snapshot": {
+   "label": "Snapshot",
+   "plural": "Snapshots",
+   "layer": "soup",
+   "icon": "camera",
+   "system": true,
+   "source": {
+    "service": "query",
+    "contract": "K-17 snapshots"
+   },
+   "title": {
+    "key": "title",
+    "label": "Snapshot",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "at",
+     "label": "Taken",
+     "kind": "timestamp"
+    },
+    {
+     "key": "by_run",
+     "label": "Written by",
+     "kind": "reference",
+     "ref": "soup.pipeline_run"
+    },
+    {
+     "key": "rows_added",
+     "label": "Rows added",
+     "kind": "number"
+    },
+    {
+     "key": "rows_removed",
+     "label": "Rows removed",
+     "kind": "number"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "snapshotOf",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true
+   },
+   "permissions": {
+    "list": "table.describe",
+    "view": "table.preview"
+   },
+   "versioned": false
+  },
+  "soup.quality_test": {
+   "label": "Quality test",
+   "plural": "Quality tests",
+   "layer": "soup",
+   "icon": "check",
+   "system": true,
+   "source": {
+    "service": "catalogue",
+    "contract": "K-18 /data/v1/tables/{id}/quality"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "result",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "pass",
+       "label": "Pass",
+       "intent": "success"
+      },
+      {
+       "value": "warn",
+       "label": "Warn",
+       "intent": "warning"
+      },
+      {
+       "value": "fail",
+       "label": "Fail",
+       "intent": "danger"
+      },
+      {
+       "value": "error",
+       "label": "Error",
+       "intent": "danger"
+      },
+      {
+       "value": "skipped",
+       "label": "Skipped"
+      }
+     ]
+    },
+    {
+     "key": "test_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "not_null",
+       "label": "Not null"
+      },
+      {
+       "value": "unique",
+       "label": "Unique"
+      },
+      {
+       "value": "accepted_values",
+       "label": "Accepted values"
+      },
+      {
+       "value": "relationship",
+       "label": "Relationship"
+      },
+      {
+       "value": "row_count",
+       "label": "Row count"
+      },
+      {
+       "value": "freshness",
+       "label": "Freshness"
+      },
+      {
+       "value": "sql",
+       "label": "Custom SQL"
+      }
+     ]
+    },
+    {
+     "key": "severity",
+     "label": "Severity",
+     "kind": "option",
+     "options": [
+      {
+       "value": "error",
+       "label": "Error",
+       "intent": "danger"
+      },
+      {
+       "value": "warn",
+       "label": "Warn",
+       "intent": "warning"
+      }
+     ]
+    },
+    {
+     "key": "stage",
+     "label": "Runs at",
+     "kind": "option",
+     "options": [
+      {
+       "value": "file",
+       "label": "file"
+      },
+      {
+       "value": "load",
+       "label": "load"
+      },
+      {
+       "value": "model",
+       "label": "model"
+      },
+      {
+       "value": "post_publish",
+       "label": "post publish"
+      }
+     ]
+    },
+    {
+     "key": "failing_rows",
+     "label": "Failing rows",
+     "kind": "number"
+    },
+    {
+     "key": "sql",
+     "label": "Test",
+     "kind": "code",
+     "language": "sql"
+    },
+    {
+     "key": "last_run",
+     "label": "Last run",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "tests",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "table.describe",
+    "view": "table.describe"
+   },
+   "versioned": false,
+   "status": {
+    "field": "result",
+    "values": [
+     {
+      "value": "pass",
+      "label": "Pass",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "warn",
+      "label": "Warn",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "fail",
+      "label": "Fail",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "error",
+      "label": "Error",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "skipped",
+      "label": "Skipped",
+      "category": "done"
+     }
+    ]
+   }
+  },
+  "soup.source": {
+   "label": "Source",
+   "plural": "Sources",
+   "layer": "soup",
+   "icon": "inbox",
+   "system": true,
+   "source": {
+    "service": "landing",
+    "contract": "K-21 /sources"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "via",
+     "label": "Arrives by",
+     "kind": "option",
+     "options": [
+      {
+       "value": "upload",
+       "label": "Upload"
+      },
+      {
+       "value": "api",
+       "label": "Api"
+      },
+      {
+       "value": "dropzone",
+       "label": "Dropzone"
+      }
+     ]
+    },
+    {
+     "key": "target",
+     "label": "Loads into",
+     "kind": "option",
+     "options": [
+      {
+       "value": "tables",
+       "label": "Tables"
+      },
+      {
+       "value": "reference",
+       "label": "Reference"
+      },
+      {
+       "value": "pipeline",
+       "label": "Pipeline"
+      }
+     ]
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "table.list",
+    "view": "table.list",
+    "create": "landing.source.register"
+   },
+   "versioned": false
+  },
+  "soup.landing_file": {
+   "label": "Landed file",
+   "plural": "Landed files",
+   "layer": "soup",
+   "icon": "file",
+   "system": true,
+   "source": {
+    "service": "landing",
+    "contract": "K-21 /files"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "received",
+       "label": "Received"
+      },
+      {
+       "value": "queued",
+       "label": "Queued"
+      },
+      {
+       "value": "loaded",
+       "label": "Loaded",
+       "intent": "success"
+      },
+      {
+       "value": "loaded_with_issues",
+       "label": "Loaded with issues",
+       "intent": "warning"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      },
+      {
+       "value": "skipped_duplicate",
+       "label": "Duplicate, skipped"
+      }
+     ]
+    },
+    {
+     "key": "source",
+     "label": "Source",
+     "kind": "reference",
+     "ref": "soup.source"
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "kind": "option",
+     "options": [
+      {
+       "value": "csv",
+       "label": "CSV"
+      },
+      {
+       "value": "tsv",
+       "label": "TSV"
+      },
+      {
+       "value": "xlsx",
+       "label": "XLSX"
+      },
+      {
+       "value": "json",
+       "label": "JSON"
+      },
+      {
+       "value": "jsonl",
+       "label": "JSONL"
+      },
+      {
+       "value": "ndjson",
+       "label": "NDJSON"
+      },
+      {
+       "value": "parquet",
+       "label": "PARQUET"
+      },
+      {
+       "value": "pdf",
+       "label": "PDF"
+      },
+      {
+       "value": "sqlite",
+       "label": "SQLITE"
+      },
+      {
+       "value": "geojson",
+       "label": "GEOJSON"
+      },
+      {
+       "value": "zip",
+       "label": "ZIP"
+      },
+      {
+       "value": "txt",
+       "label": "TXT"
+      }
+     ]
+    },
+    {
+     "key": "size",
+     "label": "Size",
+     "kind": "bytes"
+    },
+    {
+     "key": "sha256",
+     "label": "SHA-256",
+     "kind": "identifier"
+    },
+    {
+     "key": "received",
+     "label": "Received",
+     "kind": "timestamp"
+    },
+    {
+     "key": "problem",
+     "label": "Problem",
+     "kind": "text"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "fromSource",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "landing.file.lookup",
+    "view": "landing.file.lookup",
+    "create": "data.add_file"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "received",
+      "label": "Received",
+      "category": "todo"
+     },
+     {
+      "value": "queued",
+      "label": "Queued",
+      "category": "todo"
+     },
+     {
+      "value": "loaded",
+      "label": "Loaded",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "loaded_with_issues",
+      "label": "Loaded with issues",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "failed",
+      "label": "Failed",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "skipped_duplicate",
+      "label": "Duplicate, skipped",
+      "category": "done"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "report",
+     "label": "Report a problem",
+     "permission": "landing.file.report"
+    }
+   ]
+  },
+  "soup.dropzone": {
+   "label": "Drop zone",
+   "plural": "Drop zones",
+   "layer": "soup",
+   "icon": "folder-input",
+   "system": true,
+   "source": {
+    "service": "landing",
+    "contract": "K-21 /dropzones"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "starting",
+       "label": "Starting"
+      },
+      {
+       "value": "watching",
+       "label": "Watching",
+       "intent": "success"
+      },
+      {
+       "value": "stopped",
+       "label": "Stopped"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "path",
+     "label": "Path",
+     "kind": "identifier"
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "pattern",
+     "label": "File pattern",
+     "kind": "text"
+    },
+    {
+     "key": "after",
+     "label": "After loading",
+     "kind": "option",
+     "options": [
+      {
+       "value": "move_to_taken",
+       "label": "Move to taken"
+      },
+      {
+       "value": "leave",
+       "label": "Leave"
+      }
+     ]
+    },
+    {
+     "key": "schedule",
+     "label": "Scans",
+     "kind": "schedule"
+    },
+    {
+     "key": "last_scan",
+     "label": "Last scan",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "table.list",
+    "view": "table.list",
+    "create": "landing.source.register"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "starting",
+      "label": "Starting",
+      "category": "in_progress"
+     },
+     {
+      "value": "watching",
+      "label": "Watching",
+      "category": "in_progress",
+      "intent": "success"
+     },
+     {
+      "value": "stopped",
+      "label": "Stopped",
+      "category": "done"
+     },
+     {
+      "value": "failed",
+      "label": "Failed",
+      "category": "failed",
+      "intent": "danger"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "scan",
+     "label": "Scan now",
+     "permission": "data.add_file"
+    }
+   ]
+  },
+  "soup.connection": {
+   "label": "Connection",
+   "plural": "Connections",
+   "layer": "soup",
+   "icon": "plug",
+   "system": true,
+   "source": {
+    "service": "pipelines",
+    "contract": "K-22 /connections"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "type",
+     "label": "Type",
+     "kind": "option",
+     "options": [
+      {
+       "value": "postgres",
+       "label": "postgres"
+      },
+      {
+       "value": "mysql",
+       "label": "mysql"
+      },
+      {
+       "value": "mariadb",
+       "label": "mariadb"
+      },
+      {
+       "value": "sqlserver",
+       "label": "sqlserver"
+      },
+      {
+       "value": "oracle",
+       "label": "oracle"
+      },
+      {
+       "value": "rest",
+       "label": "rest"
+      },
+      {
+       "value": "s3",
+       "label": "s3"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "host",
+     "label": "Address",
+     "kind": "identifier"
+    },
+    {
+     "key": "secret",
+     "label": "Credential",
+     "kind": "secret"
+    },
+    {
+     "key": "rotated",
+     "label": "Credential rotated",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "Credential expires",
+     "kind": "date"
+    },
+    {
+     "key": "last_test",
+     "label": "Last test",
+     "kind": "run"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true,
+    "note": "The secret is write-only: it is never returned, only replaced."
+   },
+   "permissions": {
+    "list": "pipeline.view_runs",
+    "view": "pipeline.view_runs",
+    "create": "pipeline.create",
+    "edit": "pipeline.edit"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "test",
+     "label": "Test connection",
+     "permission": "pipeline.edit"
+    },
+    {
+     "id": "rotate",
+     "label": "Replace credential",
+     "permission": "pipeline.edit",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     },
+     "verify": "step_up"
+    }
+   ]
+  },
+  "soup.pipeline": {
+   "label": "Pipeline",
+   "plural": "Pipelines",
+   "layer": "soup",
+   "icon": "workflow",
+   "system": true,
+   "source": {
+    "service": "pipelines",
+    "contract": "K-22 /pipelines, K-26 definitions"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "health",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "ok",
+       "label": "OK",
+       "intent": "success"
+      },
+      {
+       "value": "failing",
+       "label": "Failing",
+       "intent": "danger"
+      },
+      {
+       "value": "stale",
+       "label": "Stale",
+       "intent": "warning"
+      },
+      {
+       "value": "paused",
+       "label": "Paused"
+      },
+      {
+       "value": "never_run",
+       "label": "Never run"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true,
+     "placement": "header"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "definition",
+     "label": "Definition",
+     "kind": "code",
+     "language": "yaml"
+    },
+    {
+     "key": "revision",
+     "label": "Revision",
+     "kind": "version"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "pipeline.view_runs",
+    "view": "pipeline.view_runs",
+    "create": "pipeline.create",
+    "edit": "pipeline.edit"
+   },
+   "versioned": true,
+   "status": {
+    "field": "health",
+    "values": [
+     {
+      "value": "ok",
+      "label": "OK",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "failing",
+      "label": "Failing",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "stale",
+      "label": "Stale",
+      "category": "in_progress",
+      "intent": "warning"
+     },
+     {
+      "value": "paused",
+      "label": "Paused",
+      "category": "done"
+     },
+     {
+      "value": "never_run",
+      "label": "Never run",
+      "category": "todo"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "validate",
+     "label": "Validate",
+     "permission": "pipeline.edit"
+    },
+    {
+     "id": "delete",
+     "label": "Delete",
+     "permission": "pipeline.delete",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    }
+   ],
+   "tabs": [
+    "graph",
+    "runs",
+    "revisions",
+    "history"
+   ]
+  },
+  "soup.pipeline_instance": {
+   "label": "Pipeline instance",
+   "plural": "Pipeline instances",
+   "layer": "soup",
+   "icon": "git-branch",
+   "system": true,
+   "source": {
+    "service": "pipelines",
+    "contract": "K-22 /instances"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "active",
+       "label": "Active",
+       "intent": "success"
+      },
+      {
+       "value": "paused",
+       "label": "Paused"
+      },
+      {
+       "value": "disabled",
+       "label": "Disabled",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "pipeline",
+     "label": "Pipeline",
+     "kind": "reference",
+     "ref": "soup.pipeline"
+    },
+    {
+     "key": "schedule",
+     "label": "Schedule",
+     "kind": "schedule"
+    },
+    {
+     "key": "trigger",
+     "label": "Runs on",
+     "kind": "option",
+     "options": [
+      {
+       "value": "schedule",
+       "label": "schedule"
+      },
+      {
+       "value": "files",
+       "label": "files"
+      },
+      {
+       "value": "table_updated",
+       "label": "table updated"
+      },
+      {
+       "value": "manual",
+       "label": "manual"
+      }
+     ]
+    },
+    {
+     "key": "connection",
+     "label": "Connection",
+     "kind": "reference",
+     "ref": "soup.connection"
+    },
+    {
+     "key": "last_run",
+     "label": "Last run",
+     "kind": "run"
+    },
+    {
+     "key": "next_run",
+     "label": "Next run",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "instanceOf",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "pipeline.view_runs",
+    "view": "pipeline.view_runs",
+    "edit": "pipeline.edit"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "active",
+      "label": "Active",
+      "category": "in_progress",
+      "intent": "success"
+     },
+     {
+      "value": "paused",
+      "label": "Paused",
+      "category": "done"
+     },
+     {
+      "value": "disabled",
+      "label": "Disabled",
+      "category": "done",
+      "intent": "danger"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "pause",
+     "label": "Pause",
+     "from": [
+      "active"
+     ],
+     "to": "paused",
+     "permission": "pipeline.edit"
+    },
+    {
+     "id": "resume",
+     "label": "Resume",
+     "from": [
+      "paused"
+     ],
+     "to": "active",
+     "permission": "pipeline.edit"
+    }
+   ],
+   "actions": [
+    {
+     "id": "run",
+     "label": "Run now",
+     "permission": "pipeline.run"
+    },
+    {
+     "id": "backfill",
+     "label": "Backfill",
+     "permission": "pipeline.run",
+     "ask": [
+      {
+       "key": "from",
+       "label": "From",
+       "kind": "date",
+       "required": true
+      },
+      {
+       "key": "to",
+       "label": "To",
+       "kind": "date",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  "soup.pipeline_run": {
+   "label": "Pipeline run",
+   "plural": "Pipeline runs",
+   "layer": "soup",
+   "icon": "play",
+   "system": true,
+   "source": {
+    "service": "pipelines+run-service",
+    "contract": "K-22 /runs, K-08"
+   },
+   "title": {
+    "key": "title",
+    "label": "Run",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "requested",
+       "label": "Requested"
+      },
+      {
+       "value": "queued",
+       "label": "Queued"
+      },
+      {
+       "value": "starting",
+       "label": "Starting"
+      },
+      {
+       "value": "running",
+       "label": "Running",
+       "intent": "primary"
+      },
+      {
+       "value": "succeeded",
+       "label": "Succeeded",
+       "intent": "success"
+      },
+      {
+       "value": "succeeded_with_warnings",
+       "label": "Succeeded with warnings",
+       "intent": "warning"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      },
+      {
+       "value": "cancelled",
+       "label": "Cancelled"
+      },
+      {
+       "value": "timed_out",
+       "label": "Timed out",
+       "intent": "danger"
+      },
+      {
+       "value": "revoked",
+       "label": "Access ended",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "instance",
+     "label": "Instance",
+     "kind": "reference",
+     "ref": "soup.pipeline_instance"
+    },
+    {
+     "key": "run",
+     "label": "State",
+     "kind": "run"
+    },
+    {
+     "key": "stage",
+     "label": "Stage",
+     "kind": "option",
+     "options": [
+      {
+       "value": "load",
+       "label": "Load"
+      },
+      {
+       "value": "build",
+       "label": "Build"
+      },
+      {
+       "value": "publish",
+       "label": "Publish"
+      },
+      {
+       "value": "check",
+       "label": "Check"
+      }
+     ]
+    },
+    {
+     "key": "trigger",
+     "label": "Trigger",
+     "kind": "option",
+     "options": [
+      {
+       "value": "schedule",
+       "label": "schedule"
+      },
+      {
+       "value": "files",
+       "label": "files"
+      },
+      {
+       "value": "table_updated",
+       "label": "table updated"
+      },
+      {
+       "value": "manual",
+       "label": "manual"
+      },
+      {
+       "value": "retry",
+       "label": "retry"
+      }
+     ]
+    },
+    {
+     "key": "rows_in",
+     "label": "Rows in",
+     "kind": "number"
+    },
+    {
+     "key": "rows_out",
+     "label": "Rows out",
+     "kind": "number"
+    },
+    {
+     "key": "duration",
+     "label": "Took",
+     "kind": "duration"
+    },
+    {
+     "key": "failure",
+     "label": "Failure",
+     "kind": "option",
+     "options": [
+      {
+       "value": "unreadable_file",
+       "label": "unreadable file"
+      },
+      {
+       "value": "name_pattern",
+       "label": "name pattern"
+      },
+      {
+       "value": "empty_file",
+       "label": "empty file"
+      },
+      {
+       "value": "schema_drift",
+       "label": "schema drift"
+      },
+      {
+       "value": "test_failed",
+       "label": "test failed"
+      },
+      {
+       "value": "model_error",
+       "label": "model error"
+      },
+      {
+       "value": "source_unreachable",
+       "label": "source unreachable"
+      },
+      {
+       "value": "timeout",
+       "label": "timeout"
+      },
+      {
+       "value": "out_of_memory",
+       "label": "out of memory"
+      },
+      {
+       "value": "revoked",
+       "label": "revoked"
+      },
+      {
+       "value": "lake_not_ready",
+       "label": "lake not ready"
+      },
+      {
+       "value": "invalid_manifest",
+       "label": "invalid manifest"
+      },
+      {
+       "value": "publish_conflict",
+       "label": "publish conflict"
+      },
+      {
+       "value": "check_failed",
+       "label": "check failed"
+      },
+      {
+       "value": "internal",
+       "label": "internal"
+      }
+     ]
+    },
+    {
+     "key": "started_by",
+     "label": "Started by",
+     "kind": "person"
+    },
+    {
+     "key": "log",
+     "label": "Log",
+     "kind": "files"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "runOf",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true
+   },
+   "permissions": {
+    "list": "pipeline.view_runs",
+    "view": "pipeline.view_runs"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "requested",
+      "label": "Requested",
+      "category": "todo"
+     },
+     {
+      "value": "queued",
+      "label": "Queued",
+      "category": "todo"
+     },
+     {
+      "value": "starting",
+      "label": "Starting",
+      "category": "in_progress"
+     },
+     {
+      "value": "running",
+      "label": "Running",
+      "category": "in_progress",
+      "intent": "primary"
+     },
+     {
+      "value": "succeeded",
+      "label": "Succeeded",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "succeeded_with_warnings",
+      "label": "Succeeded with warnings",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "failed",
+      "label": "Failed",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "cancelled",
+      "label": "Cancelled",
+      "category": "done"
+     },
+     {
+      "value": "timed_out",
+      "label": "Timed out",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "revoked",
+      "label": "Access ended",
+      "category": "failed",
+      "intent": "danger"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "cancel",
+     "label": "Cancel",
+     "permission": "pipeline.cancel",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    },
+    {
+     "id": "retry",
+     "label": "Retry",
+     "permission": "pipeline.run"
+    },
+    {
+     "id": "log",
+     "label": "Open log",
+     "permission": "pipeline.view_logs"
+    }
+   ]
+  },
+  "soup.system_job": {
+   "label": "System job",
+   "plural": "System jobs",
+   "layer": "soup",
+   "icon": "wrench",
+   "system": true,
+   "source": {
+    "service": "pipelines",
+    "contract": "K-23 /system-jobs"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "job_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "maintenance",
+       "label": "Maintenance"
+      },
+      {
+       "value": "backup",
+       "label": "Backup"
+      },
+      {
+       "value": "restore",
+       "label": "Restore"
+      },
+      {
+       "value": "render",
+       "label": "Render"
+      }
+     ]
+    },
+    {
+     "key": "lake",
+     "label": "Lake",
+     "kind": "reference",
+     "ref": "soup.lake"
+    },
+    {
+     "key": "schedule",
+     "label": "Schedule",
+     "kind": "schedule"
+    },
+    {
+     "key": "last_run",
+     "label": "Last run",
+     "kind": "run"
+    },
+    {
+     "key": "reclaimed",
+     "label": "Space reclaimed",
+     "kind": "bytes"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "note": "Runs as the lake's writer; shows no table data."
+   },
+   "permissions": {
+    "list": "system_job.view",
+    "view": "system_job.view",
+    "create": "system_job.register"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "run",
+     "label": "Run now",
+     "permission": "system_job.run"
+    }
+   ]
+  },
+  "soup.form": {
+   "label": "Data entry form",
+   "plural": "Data entry forms",
+   "layer": "soup",
+   "icon": "clipboard-list",
+   "system": true,
+   "source": {
+    "store": "ledger",
+    "contract": "planned (Entry pages exist on the development API)"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "draft",
+       "label": "Draft"
+      },
+      {
+       "value": "open",
+       "label": "Open",
+       "intent": "success"
+      },
+      {
+       "value": "closed",
+       "label": "Closed"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "target",
+     "label": "Writes to",
+     "kind": "reference",
+     "ref": "soup.table"
+    },
+    {
+     "key": "fields",
+     "label": "Fields",
+     "kind": "schema"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "data.entry.view_own",
+    "view": "data.entry.view_own",
+    "create": "pipeline.create",
+    "edit": "pipeline.edit"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "draft",
+      "label": "Draft",
+      "category": "todo"
+     },
+     {
+      "value": "open",
+      "label": "Open",
+      "category": "in_progress",
+      "intent": "success"
+     },
+     {
+      "value": "closed",
+      "label": "Closed",
+      "category": "done"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "open",
+     "label": "Open for entries",
+     "from": [
+      "draft",
+      "closed"
+     ],
+     "to": "open",
+     "permission": "pipeline.edit"
+    },
+    {
+     "id": "close",
+     "label": "Close",
+     "from": [
+      "open"
+     ],
+     "to": "closed",
+     "permission": "pipeline.edit"
+    }
+   ]
+  },
+  "soup.submission": {
+   "label": "Submission",
+   "plural": "Submissions",
+   "layer": "soup",
+   "icon": "file-check",
+   "system": true,
+   "source": {
+    "store": "ledger",
+    "contract": "planned"
+   },
+   "title": {
+    "key": "title",
+    "label": "Submission",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "form",
+     "label": "Form",
+     "kind": "reference",
+     "ref": "soup.form"
+    },
+    {
+     "key": "by",
+     "label": "Submitted by",
+     "kind": "person"
+    },
+    {
+     "key": "at",
+     "label": "Submitted",
+     "kind": "timestamp"
+    },
+    {
+     "key": "values",
+     "label": "Values",
+     "kind": "json"
+    },
+    {
+     "key": "loaded",
+     "label": "Loaded by",
+     "kind": "reference",
+     "ref": "soup.pipeline_run"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "submittedTo",
+    "hidden": "not_found",
+    "comments": false,
+    "note": "Data entry operatives see only their own submissions."
+   },
+   "permissions": {
+    "list": "data.entry.view_own",
+    "view": "data.entry.view_own",
+    "create": "data.entry.submit"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "correct",
+     "label": "Correct",
+     "permission": "data.entry.correct",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    }
+   ]
+  },
+  "studio.workspace": {
+   "label": "Workspace",
+   "plural": "Workspaces",
+   "layer": "studio",
+   "icon": "square-terminal",
+   "system": true,
+   "source": {
+    "service": "run-service+studio-hub",
+    "contract": "K-08 /v1/workspaces, K-27"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "stopped",
+       "label": "Stopped"
+      },
+      {
+       "value": "starting",
+       "label": "Starting"
+      },
+      {
+       "value": "running",
+       "label": "Running",
+       "intent": "success"
+      }
+     ]
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "scope",
+     "label": "Compartments",
+     "kind": "references",
+     "ref": "access.compartment"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "size",
+     "label": "Size",
+     "kind": "option",
+     "options": [
+      {
+       "value": "2Gi",
+       "label": "2Gi"
+      },
+      {
+       "value": "4Gi",
+       "label": "4Gi"
+      },
+      {
+       "value": "8Gi",
+       "label": "8Gi"
+      }
+     ]
+    },
+    {
+     "key": "language",
+     "label": "Kernel",
+     "kind": "option",
+     "options": [
+      {
+       "value": "python",
+       "label": "Python"
+      },
+      {
+       "value": "r",
+       "label": "R"
+      }
+     ]
+    },
+    {
+     "key": "last_active",
+     "label": "Last active",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "scope",
+    "hidden": "not_found",
+    "comments": false,
+    "note": "A workspace's label is its declared scope; it can read nothing outside it, and stops when access to any compartment in it ends."
+   },
+   "permissions": {
+    "list": "workspace.use",
+    "view": "workspace.use"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "stopped",
+      "label": "Stopped",
+      "category": "done"
+     },
+     {
+      "value": "starting",
+      "label": "Starting",
+      "category": "in_progress"
+     },
+     {
+      "value": "running",
+      "label": "Running",
+      "category": "in_progress",
+      "intent": "success"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "start",
+     "label": "Start",
+     "from": [
+      "stopped"
+     ],
+     "to": "starting",
+     "permission": "workspace.start"
+    },
+    {
+     "id": "stop",
+     "label": "Stop",
+     "from": [
+      "running",
+      "starting"
+     ],
+     "to": "stopped",
+     "permission": "workspace.stop"
+    }
+   ]
+  },
+  "studio.notebook": {
+   "label": "Notebook",
+   "plural": "Notebooks",
+   "layer": "studio",
+   "icon": "notebook-pen",
+   "system": true,
+   "source": {
+    "service": "studio-hub+definition-store",
+    "contract": "K-27, K-26"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "workspace",
+     "label": "Workspace",
+     "kind": "reference",
+     "ref": "studio.workspace"
+    },
+    {
+     "key": "language",
+     "label": "Kernel",
+     "kind": "option",
+     "options": [
+      {
+       "value": "python",
+       "label": "Python"
+      },
+      {
+       "value": "r",
+       "label": "R"
+      }
+     ]
+    },
+    {
+     "key": "path",
+     "label": "Path",
+     "kind": "identifier"
+    },
+    {
+     "key": "revision",
+     "label": "Revision",
+     "kind": "version"
+    },
+    {
+     "key": "updated",
+     "label": "Saved",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "inWorkspace",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "workspace.use",
+    "view": "workspace.use",
+    "edit": "definition.edit"
+   },
+   "versioned": true,
+   "tabs": [
+    "notebook",
+    "revisions",
+    "history"
+   ]
+  },
+  "reports.project": {
+   "label": "Project",
+   "plural": "Projects",
+   "layer": "reports",
+   "icon": "folder-kanban",
+   "system": true,
+   "source": {
+    "service": "report-service",
+    "contract": "K-24 /projects"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "active",
+       "label": "Active",
+       "intent": "success"
+      },
+      {
+       "value": "paused",
+       "label": "Paused",
+       "intent": "warning"
+      },
+      {
+       "value": "archived",
+       "label": "Archived"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "project_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "campaign",
+       "label": "Campaign"
+      },
+      {
+       "value": "showcase",
+       "label": "Showcase"
+      }
+     ]
+    },
+    {
+     "key": "audience",
+     "label": "Audience",
+     "kind": "option",
+     "options": [
+      {
+       "value": "all_analysts",
+       "label": "All analysts"
+      },
+      {
+       "value": "cleared_for",
+       "label": "Cleared people"
+      }
+     ]
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "own",
+    "hidden": "not_found",
+    "comments": true
+   },
+   "permissions": {
+    "list": "project.view",
+    "view": "project.view",
+    "create": "project.create",
+    "edit": "project.edit"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "active",
+      "label": "Active",
+      "category": "in_progress",
+      "intent": "success"
+     },
+     {
+      "value": "paused",
+      "label": "Paused",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "archived",
+      "label": "Archived",
+      "category": "done"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "restore",
+     "label": "Restore",
+     "permission": "project.restore"
+    },
+    {
+     "id": "delete",
+     "label": "Delete",
+     "permission": "project.delete",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    }
+   ]
+  },
+  "reports.report": {
+   "label": "Report",
+   "plural": "Reports",
+   "layer": "reports",
+   "icon": "file-chart-column",
+   "system": true,
+   "source": {
+    "service": "report-service+definition-store",
+    "contract": "K-24 /reports, K-26"
+   },
+   "title": {
+    "key": "title",
+    "label": "Title",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "active",
+       "label": "Active",
+       "intent": "success"
+      },
+      {
+       "value": "paused",
+       "label": "Paused",
+       "intent": "warning"
+      },
+      {
+       "value": "archived",
+       "label": "Archived"
+      }
+     ]
+    },
+    {
+     "key": "project",
+     "label": "Project",
+     "kind": "reference",
+     "ref": "reports.project"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "origin",
+     "label": "Started from",
+     "kind": "option",
+     "options": [
+      {
+       "value": "blank",
+       "label": "Blank"
+      },
+      {
+       "value": "notebook",
+       "label": "Notebook"
+      },
+      {
+       "value": "starter",
+       "label": "Starter"
+      },
+      {
+       "value": "example",
+       "label": "Example"
+      },
+      {
+       "value": "template",
+       "label": "Template"
+      },
+      {
+       "value": "import",
+       "label": "Import"
+      }
+     ]
+    },
+    {
+     "key": "language",
+     "label": "Language",
+     "kind": "option",
+     "options": [
+      {
+       "value": "python",
+       "label": "Python"
+      },
+      {
+       "value": "r",
+       "label": "R"
+      }
+     ]
+    },
+    {
+     "key": "parameters",
+     "label": "Parameters",
+     "kind": "json"
+    },
+    {
+     "key": "schedule",
+     "label": "Schedule",
+     "kind": "schedule"
+    },
+    {
+     "key": "publishing",
+     "label": "Publishing",
+     "kind": "option",
+     "options": [
+      {
+       "value": "manual",
+       "label": "Manual"
+      },
+      {
+       "value": "auto_scheduled",
+       "label": "Scheduled runs"
+      },
+      {
+       "value": "auto_all",
+       "label": "Every run"
+      }
+     ]
+    },
+    {
+     "key": "revision",
+     "label": "Revision",
+     "kind": "version"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "updated",
+     "label": "Updated",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "inProject",
+    "hidden": "not_found",
+    "comments": true,
+    "note": "A report's own label is its project's; each version carries its own derived label."
+   },
+   "permissions": {
+    "list": "report_definition.view",
+    "view": "report_definition.view",
+    "create": "report_definition.create",
+    "edit": "report_definition.edit"
+   },
+   "versioned": true,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "active",
+      "label": "Active",
+      "category": "in_progress",
+      "intent": "success"
+     },
+     {
+      "value": "paused",
+      "label": "Paused",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "archived",
+      "label": "Archived",
+      "category": "done"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "pause",
+     "label": "Pause",
+     "from": [
+      "active"
+     ],
+     "to": "paused",
+     "permission": "report_definition.edit",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "option",
+       "options": [
+        {
+         "value": "compartment_closed",
+         "label": "compartment closed"
+        },
+        {
+         "value": "broken_dependency",
+         "label": "broken dependency"
+        },
+        {
+         "value": "repeated_failures",
+         "label": "repeated failures"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "resume",
+     "label": "Resume",
+     "from": [
+      "paused"
+     ],
+     "to": "active",
+     "permission": "report_definition.edit"
+    }
+   ],
+   "actions": [
+    {
+     "id": "run",
+     "label": "Run",
+     "permission": "report.run"
+    },
+    {
+     "id": "schedule",
+     "label": "Set schedule",
+     "permission": "report.schedule"
+    },
+    {
+     "id": "upgrade_template",
+     "label": "Upgrade template",
+     "permission": "report_definition.edit"
+    },
+    {
+     "id": "detach",
+     "label": "Detach from template",
+     "permission": "report_definition.edit",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    },
+    {
+     "id": "edit_in_studio",
+     "label": "Edit in Studio",
+     "permission": "report_definition.edit"
+    }
+   ],
+   "tabs": [
+    "versions",
+    "runs",
+    "revisions",
+    "history"
+   ]
+  },
+  "reports.revision": {
+   "label": "Revision",
+   "plural": "Revisions",
+   "layer": "reports",
+   "icon": "git-commit",
+   "system": true,
+   "source": {
+    "service": "definition-store",
+    "contract": "K-26 /revisions"
+   },
+   "title": {
+    "key": "title",
+    "label": "Address",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "definition",
+     "label": "Of",
+     "kind": "reference",
+     "ref": "*"
+    },
+    {
+     "key": "revision_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "initial",
+       "label": "initial"
+      },
+      {
+       "value": "named",
+       "label": "named"
+      },
+      {
+       "value": "draft",
+       "label": "draft"
+      },
+      {
+       "value": "restore",
+       "label": "restore"
+      },
+      {
+       "value": "template-upgrade",
+       "label": "template upgrade"
+      },
+      {
+       "value": "detach",
+       "label": "detach"
+      },
+      {
+       "value": "import",
+       "label": "import"
+      },
+      {
+       "value": "release",
+       "label": "release"
+      }
+     ]
+    },
+    {
+     "key": "name",
+     "label": "Name",
+     "kind": "text"
+    },
+    {
+     "key": "by",
+     "label": "By",
+     "kind": "person"
+    },
+    {
+     "key": "at",
+     "label": "At",
+     "kind": "timestamp"
+    },
+    {
+     "key": "note",
+     "label": "What changed",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "revisionOf",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true
+   },
+   "permissions": {
+    "list": "definition.view",
+    "view": "definition.view"
+   },
+   "versioned": false,
+   "actions": [
+    {
+     "id": "restore",
+     "label": "Restore this revision",
+     "permission": "report_definition.edit",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    },
+    {
+     "id": "diff",
+     "label": "Compare",
+     "permission": "definition.view"
+    }
+   ]
+  },
+  "reports.run": {
+   "label": "Report run",
+   "plural": "Report runs",
+   "layer": "reports",
+   "icon": "play",
+   "system": true,
+   "source": {
+    "service": "report-service+run-service",
+    "contract": "K-24 /runs, K-08"
+   },
+   "title": {
+    "key": "title",
+    "label": "Run",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "requested",
+       "label": "Requested"
+      },
+      {
+       "value": "queued",
+       "label": "Queued"
+      },
+      {
+       "value": "starting",
+       "label": "Starting"
+      },
+      {
+       "value": "running",
+       "label": "Running",
+       "intent": "primary"
+      },
+      {
+       "value": "succeeded",
+       "label": "Succeeded",
+       "intent": "success"
+      },
+      {
+       "value": "succeeded_with_warnings",
+       "label": "Succeeded with warnings",
+       "intent": "warning"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      },
+      {
+       "value": "cancelled",
+       "label": "Cancelled"
+      },
+      {
+       "value": "timed_out",
+       "label": "Timed out",
+       "intent": "danger"
+      },
+      {
+       "value": "revoked",
+       "label": "Access ended",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "report",
+     "label": "Report",
+     "kind": "reference",
+     "ref": "reports.report"
+    },
+    {
+     "key": "run",
+     "label": "State",
+     "kind": "run"
+    },
+    {
+     "key": "trigger",
+     "label": "Trigger",
+     "kind": "option",
+     "options": [
+      {
+       "value": "on-demand",
+       "label": "on demand"
+      },
+      {
+       "value": "schedule",
+       "label": "schedule"
+      },
+      {
+       "value": "data-change",
+       "label": "data change"
+      },
+      {
+       "value": "template-upgrade",
+       "label": "template upgrade"
+      },
+      {
+       "value": "apply",
+       "label": "apply"
+      }
+     ]
+    },
+    {
+     "key": "parameters",
+     "label": "Parameters",
+     "kind": "json"
+    },
+    {
+     "key": "duration",
+     "label": "Took",
+     "kind": "duration"
+    },
+    {
+     "key": "started_by",
+     "label": "Started by",
+     "kind": "person"
+    },
+    {
+     "key": "read_set",
+     "label": "Read",
+     "kind": "references",
+     "ref": "soup.snapshot"
+    },
+    {
+     "key": "marking",
+     "label": "Label from what it read",
+     "kind": "marking"
+    },
+    {
+     "key": "log",
+     "label": "Log",
+     "kind": "files"
+    }
+   ],
+   "policy": {
+    "label": "derived",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true,
+    "note": "Label = the read-set's label, frozen at the end of the run (K-03 freeze/seal); never wider than the declared scope or the run fails seal."
+   },
+   "permissions": {
+    "list": "report_run.view",
+    "view": "report_run.view",
+    "output": "report_run.view_output"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "requested",
+      "label": "Requested",
+      "category": "todo"
+     },
+     {
+      "value": "queued",
+      "label": "Queued",
+      "category": "todo"
+     },
+     {
+      "value": "starting",
+      "label": "Starting",
+      "category": "in_progress"
+     },
+     {
+      "value": "running",
+      "label": "Running",
+      "category": "in_progress",
+      "intent": "primary"
+     },
+     {
+      "value": "succeeded",
+      "label": "Succeeded",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "succeeded_with_warnings",
+      "label": "Succeeded with warnings",
+      "category": "done",
+      "intent": "warning"
+     },
+     {
+      "value": "failed",
+      "label": "Failed",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "cancelled",
+      "label": "Cancelled",
+      "category": "done"
+     },
+     {
+      "value": "timed_out",
+      "label": "Timed out",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "revoked",
+      "label": "Access ended",
+      "category": "failed",
+      "intent": "danger"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "cancel",
+     "label": "Cancel",
+     "permission": "run.cancel",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     }
+    },
+    {
+     "id": "attestation",
+     "label": "What it read",
+     "permission": "report_run.read_attestation"
+    }
+   ]
+  },
+  "reports.version": {
+   "label": "Report version",
+   "plural": "Report versions",
+   "layer": "reports",
+   "icon": "file-badge",
+   "system": true,
+   "source": {
+    "service": "report-service+reader-api",
+    "contract": "K-24, K-25"
+   },
+   "title": {
+    "key": "title",
+    "label": "Version",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "unpublished",
+       "label": "Not published"
+      },
+      {
+       "value": "published",
+       "label": "Published",
+       "intent": "success"
+      },
+      {
+       "value": "withdrawn",
+       "label": "Withdrawn",
+       "intent": "danger"
+      },
+      {
+       "value": "binned",
+       "label": "Binned"
+      }
+     ]
+    },
+    {
+     "key": "report",
+     "label": "Report",
+     "kind": "reference",
+     "ref": "reports.report"
+    },
+    {
+     "key": "number",
+     "label": "Version",
+     "kind": "version"
+    },
+    {
+     "key": "marking",
+     "label": "Marking",
+     "kind": "marking"
+    },
+    {
+     "key": "from_run",
+     "label": "From run",
+     "kind": "reference",
+     "ref": "reports.run"
+    },
+    {
+     "key": "data_as_at",
+     "label": "Data as at",
+     "kind": "timestamp"
+    },
+    {
+     "key": "summary",
+     "label": "Summary",
+     "kind": "markdown"
+    },
+    {
+     "key": "published_by",
+     "label": "Published by",
+     "kind": "person"
+    },
+    {
+     "key": "published",
+     "label": "Published",
+     "kind": "timestamp"
+    },
+    {
+     "key": "checks",
+     "label": "Checks",
+     "kind": "option",
+     "options": [
+      {
+       "value": "pending",
+       "label": "Pending"
+      },
+      {
+       "value": "passed",
+       "label": "Passed"
+      },
+      {
+       "value": "warnings",
+       "label": "Warnings"
+      },
+      {
+       "value": "failed",
+       "label": "Failed"
+      },
+      {
+       "value": "invalid",
+       "label": "Invalid"
+      }
+     ]
+    },
+    {
+     "key": "pdf",
+     "label": "PDF",
+     "kind": "option",
+     "options": [
+      {
+       "value": "pending",
+       "label": "pending"
+      },
+      {
+       "value": "ready",
+       "label": "ready"
+      },
+      {
+       "value": "failed",
+       "label": "failed"
+      },
+      {
+       "value": "not_requested",
+       "label": "not requested"
+      }
+     ]
+    }
+   ],
+   "policy": {
+    "label": "derived",
+    "hidden": "not_found",
+    "comments": true,
+    "note": "Sealed with the label of exactly what its run read. Publishing needs the label the publisher was shown. Readers get it only if their clearance dominates it; otherwise 404."
+   },
+   "permissions": {
+    "list": "report_version.view_published",
+    "view": "report_version.view_published",
+    "view_draft": "report_version.view_draft"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "unpublished",
+      "label": "Not published",
+      "category": "todo"
+     },
+     {
+      "value": "published",
+      "label": "Published",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "withdrawn",
+      "label": "Withdrawn",
+      "category": "done",
+      "intent": "danger"
+     },
+     {
+      "value": "binned",
+      "label": "Binned",
+      "category": "done"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "publish",
+     "label": "Publish",
+     "from": [
+      "unpublished"
+     ],
+     "to": "published",
+     "permission": "report_version.publish",
+     "verify": "shown_label",
+     "ask": [
+      {
+       "key": "summary",
+       "label": "What's new",
+       "kind": "markdown",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "withdraw",
+     "label": "Withdraw",
+     "from": [
+      "published"
+     ],
+     "to": "withdrawn",
+     "permission": "report_version.unpublish",
+     "intent": "danger",
+     "ask": [
+      {
+       "key": "why",
+       "label": "Why",
+       "kind": "option",
+       "required": true,
+       "options": [
+        {
+         "value": "superseded",
+         "label": "superseded"
+        },
+        {
+         "value": "error_found",
+         "label": "error found"
+        },
+        {
+         "value": "wrong_audience",
+         "label": "wrong audience"
+        },
+        {
+         "value": "other",
+         "label": "other"
+        }
+       ]
+      },
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    }
+   ],
+   "actions": [
+    {
+     "id": "print",
+     "label": "Download PDF",
+     "permission": "report_version.print",
+     "note": "Marking and 'Printed by' are added to every page."
+    },
+    {
+     "id": "raise_label",
+     "label": "Raise label",
+     "permission": "report_version.raise_label",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     },
+     "verify": "step_up"
+    }
+   ],
+   "tabs": [
+    "document",
+    "compare",
+    "lineage",
+    "history"
+   ]
+  },
+  "reports.template": {
+   "label": "Template",
+   "plural": "Templates",
+   "layer": "reports",
+   "icon": "layout-template",
+   "system": true,
+   "source": {
+    "service": "report-service+template-release",
+    "contract": "K-24, K-26, K-04"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "text"
+   },
+   "fields": [
+    {
+     "key": "description",
+     "label": "Description",
+     "kind": "markdown"
+    },
+    {
+     "key": "needs",
+     "label": "Needs",
+     "kind": "schema"
+    },
+    {
+     "key": "revision",
+     "label": "Revision",
+     "kind": "version"
+    },
+    {
+     "key": "owner",
+     "label": "Owner",
+     "kind": "person"
+    },
+    {
+     "key": "release",
+     "label": "Release",
+     "kind": "option",
+     "options": [
+      {
+       "value": "draft",
+       "label": "draft"
+      },
+      {
+       "value": "awaiting_approval",
+       "label": "awaiting approval"
+      },
+      {
+       "value": "released",
+       "label": "released"
+      }
+     ]
+    }
+   ],
+   "policy": {
+    "label": "open_content",
+    "hidden": "not_found",
+    "comments": true,
+    "note": "Released templates hold no data and apply across compartments; each applied report gets its own compartment's label."
+   },
+   "permissions": {
+    "list": "template.view",
+    "view": "template.view",
+    "create": "template.create",
+    "edit": "template.edit"
+   },
+   "versioned": true,
+   "status": {
+    "field": "release",
+    "values": [
+     {
+      "value": "draft",
+      "label": "Draft",
+      "category": "todo"
+     },
+     {
+      "value": "awaiting_approval",
+      "label": "Awaiting approval",
+      "category": "in_progress",
+      "intent": "warning"
+     },
+     {
+      "value": "released",
+      "label": "Released",
+      "category": "done",
+      "intent": "success"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "request_release",
+     "label": "Request release",
+     "from": [
+      "draft"
+     ],
+     "to": "awaiting_approval",
+     "permission": "template.release.request"
+    },
+    {
+     "id": "approve",
+     "label": "Approve",
+     "from": [
+      "awaiting_approval"
+     ],
+     "to": "released",
+     "permission": "template.release.approve",
+     "approval": {
+      "not_requester": true
+     },
+     "verify": "release_check"
+    },
+    {
+     "id": "refuse",
+     "label": "Refuse",
+     "from": [
+      "awaiting_approval"
+     ],
+     "to": "draft",
+     "permission": "template.release.approve",
+     "intent": "danger",
+     "ask": [
+      {
+       "key": "reason",
+       "label": "Reason",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    }
+   ],
+   "actions": [
+    {
+     "id": "apply",
+     "label": "Apply to compartments",
+     "permission": "template.apply"
+    }
+   ]
+  },
+  "ops.backup_set": {
+   "label": "Backup",
+   "plural": "Backups",
+   "layer": "ops",
+   "icon": "archive",
+   "system": true,
+   "source": {
+    "service": "backup-service",
+    "contract": "K-16 /backup/v1/sets"
+   },
+   "title": {
+    "key": "title",
+    "label": "Backup",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "queued",
+       "label": "Queued"
+      },
+      {
+       "value": "running",
+       "label": "Running"
+      },
+      {
+       "value": "completed",
+       "label": "Completed",
+       "intent": "success"
+      },
+      {
+       "value": "verifying",
+       "label": "Verifying"
+      },
+      {
+       "value": "verified",
+       "label": "Verified",
+       "intent": "success"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      },
+      {
+       "value": "expired",
+       "label": "Expired"
+      }
+     ]
+    },
+    {
+     "key": "scope",
+     "label": "Scope",
+     "kind": "option",
+     "options": [
+      {
+       "value": "compartment",
+       "label": "Compartment"
+      },
+      {
+       "value": "platform",
+       "label": "Platform"
+      },
+      {
+       "value": "audit",
+       "label": "Audit"
+      }
+     ]
+    },
+    {
+     "key": "compartment",
+     "label": "Compartment",
+     "kind": "reference",
+     "ref": "access.compartment",
+     "access": true
+    },
+    {
+     "key": "cadence",
+     "label": "Cadence",
+     "kind": "option",
+     "options": [
+      {
+       "value": "daily",
+       "label": "daily"
+      },
+      {
+       "value": "weekly",
+       "label": "weekly"
+      },
+      {
+       "value": "monthly",
+       "label": "monthly"
+      },
+      {
+       "value": "pre-upgrade",
+       "label": "pre-upgrade"
+      },
+      {
+       "value": "on-demand",
+       "label": "on-demand"
+      },
+      {
+       "value": "final",
+       "label": "final"
+      }
+     ]
+    },
+    {
+     "key": "size",
+     "label": "Size",
+     "kind": "bytes"
+    },
+    {
+     "key": "taken",
+     "label": "Taken",
+     "kind": "timestamp"
+    },
+    {
+     "key": "expires",
+     "label": "Expires",
+     "kind": "date"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "note": "Lists backups, never their contents."
+   },
+   "permissions": {
+    "list": "backup.list",
+    "view": "backup.list",
+    "create": "backup.take"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "queued",
+      "label": "Queued",
+      "category": "todo"
+     },
+     {
+      "value": "running",
+      "label": "Running",
+      "category": "in_progress"
+     },
+     {
+      "value": "completed",
+      "label": "Completed",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "verifying",
+      "label": "Verifying",
+      "category": "in_progress"
+     },
+     {
+      "value": "verified",
+      "label": "Verified",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "failed",
+      "label": "Failed",
+      "category": "failed",
+      "intent": "danger"
+     },
+     {
+      "value": "expired",
+      "label": "Expired",
+      "category": "done"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "verify",
+     "label": "Verify",
+     "permission": "backup.list"
+    },
+    {
+     "id": "restore",
+     "label": "Restore",
+     "permission": "backup.restore",
+     "intent": "danger",
+     "confirm": {
+      "reason": {
+       "min": 10
+      }
+     },
+     "verify": "step_up"
+    }
+   ]
+  },
+  "ops.service": {
+   "label": "Service",
+   "plural": "Services",
+   "layer": "ops",
+   "icon": "server",
+   "system": true,
+   "source": {
+    "service": "as-exporter",
+    "contract": "K-29"
+   },
+   "title": {
+    "key": "title",
+    "label": "Name",
+    "kind": "identifier"
+   },
+   "fields": [
+    {
+     "key": "health",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "healthy",
+       "label": "Healthy",
+       "intent": "success"
+      },
+      {
+       "value": "degraded",
+       "label": "Degraded",
+       "intent": "warning"
+      },
+      {
+       "value": "down",
+       "label": "Down",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "namespace",
+     "label": "Namespace",
+     "kind": "identifier"
+    },
+    {
+     "key": "replicas",
+     "label": "Replicas",
+     "kind": "number"
+    },
+    {
+     "key": "version",
+     "label": "Version",
+     "kind": "identifier"
+    },
+    {
+     "key": "since",
+     "label": "Since",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false,
+    "readonly": true
+   },
+   "permissions": {
+    "list": "system.health.view",
+    "view": "system.health.view"
+   },
+   "versioned": false,
+   "status": {
+    "field": "health",
+    "values": [
+     {
+      "value": "healthy",
+      "label": "Healthy",
+      "category": "done",
+      "intent": "success"
+     },
+     {
+      "value": "degraded",
+      "label": "Degraded",
+      "category": "in_progress",
+      "intent": "warning"
+     },
+     {
+      "value": "down",
+      "label": "Down",
+      "category": "failed",
+      "intent": "danger"
+     }
+    ]
+   }
+  },
+  "audit.event": {
+   "label": "Audit event",
+   "plural": "Audit events",
+   "layer": "audit",
+   "icon": "scroll-text",
+   "system": true,
+   "source": {
+    "service": "audit-service",
+    "contract": "K-06"
+   },
+   "title": {
+    "key": "title",
+    "label": "Event",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "at",
+     "label": "At",
+     "kind": "timestamp"
+    },
+    {
+     "key": "category",
+     "label": "Category",
+     "kind": "option",
+     "options": [
+      {
+       "value": "identity",
+       "label": "identity"
+      },
+      {
+       "value": "access-admin",
+       "label": "access-admin"
+      },
+      {
+       "value": "decision",
+       "label": "decision"
+      },
+      {
+       "value": "data",
+       "label": "data"
+      },
+      {
+       "value": "workload",
+       "label": "workload"
+      },
+      {
+       "value": "report",
+       "label": "report"
+      },
+      {
+       "value": "template",
+       "label": "template"
+      },
+      {
+       "value": "system",
+       "label": "system"
+      },
+      {
+       "value": "audit",
+       "label": "audit"
+      }
+     ]
+    },
+    {
+     "key": "outcome",
+     "label": "Outcome",
+     "kind": "option",
+     "options": [
+      {
+       "value": "success",
+       "label": "Success",
+       "intent": "success"
+      },
+      {
+       "value": "refused",
+       "label": "Refused",
+       "intent": "danger"
+      },
+      {
+       "value": "failed",
+       "label": "Failed",
+       "intent": "danger"
+      }
+     ]
+    },
+    {
+     "key": "actor",
+     "label": "Who",
+     "kind": "person"
+    },
+    {
+     "key": "action",
+     "label": "Action",
+     "kind": "identifier"
+    },
+    {
+     "key": "subject",
+     "label": "On",
+     "kind": "reference",
+     "ref": "*"
+    },
+    {
+     "key": "reason",
+     "label": "Reason",
+     "kind": "text"
+    },
+    {
+     "key": "detail",
+     "label": "Detail",
+     "kind": "json"
+    }
+   ],
+   "policy": {
+    "label": "subject",
+    "hidden": "not_found",
+    "comments": false,
+    "readonly": true,
+    "note": "Append-only. Auditors see all events; others see events about records they may see."
+   },
+   "permissions": {
+    "list": "audit.view_all",
+    "view": "audit.view_all",
+    "export": "audit.export"
+   },
+   "versioned": false
+  },
+  "audit.alert": {
+   "label": "Audit alert",
+   "plural": "Audit alerts",
+   "layer": "audit",
+   "icon": "siren",
+   "system": true,
+   "source": {
+    "service": "audit-service",
+    "contract": "K-06 /audit/v1/alerts"
+   },
+   "title": {
+    "key": "title",
+    "label": "Alert",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "open",
+       "label": "Open",
+       "intent": "danger"
+      },
+      {
+       "value": "acknowledged",
+       "label": "Acknowledged"
+      }
+     ]
+    },
+    {
+     "key": "alert_kind",
+     "label": "Kind",
+     "kind": "option",
+     "options": [
+      {
+       "value": "chain_verification_failed",
+       "label": "chain verification failed"
+      },
+      {
+       "value": "hidden_refusals",
+       "label": "hidden refusals"
+      },
+      {
+       "value": "binding_mismatch",
+       "label": "binding mismatch"
+      },
+      {
+       "value": "unset_label",
+       "label": "unset label"
+      },
+      {
+       "value": "write_down_refused",
+       "label": "write down refused"
+      },
+      {
+       "value": "bootstrap_token",
+       "label": "bootstrap token"
+      },
+      {
+       "value": "break_glass",
+       "label": "break glass"
+      },
+      {
+       "value": "key_event",
+       "label": "key event"
+      }
+     ]
+    },
+    {
+     "key": "severity",
+     "label": "Severity",
+     "kind": "option",
+     "options": [
+      {
+       "value": "critical",
+       "label": "Critical",
+       "intent": "danger"
+      },
+      {
+       "value": "high",
+       "label": "High",
+       "intent": "danger"
+      },
+      {
+       "value": "medium",
+       "label": "Medium",
+       "intent": "warning"
+      }
+     ]
+    },
+    {
+     "key": "raised",
+     "label": "Raised",
+     "kind": "timestamp"
+    }
+   ],
+   "policy": {
+    "label": "none",
+    "comments": false
+   },
+   "permissions": {
+    "list": "audit.view_all",
+    "view": "audit.view_all"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "open",
+      "label": "Open",
+      "category": "todo",
+      "intent": "danger"
+     },
+     {
+      "value": "acknowledged",
+      "label": "Acknowledged",
+      "category": "done"
+     }
+    ]
+   },
+   "transitions": [
+    {
+     "id": "acknowledge",
+     "label": "Acknowledge",
+     "from": [
+      "open"
+     ],
+     "to": "acknowledged",
+     "permission": "audit.view_all",
+     "ask": [
+      {
+       "key": "note",
+       "label": "Note",
+       "kind": "text",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  "platform.notice": {
+   "label": "Notice",
+   "plural": "Notices",
+   "layer": "platform",
+   "icon": "bell",
+   "system": true,
+   "source": {
+    "service": "notifications",
+    "contract": "K-28"
+   },
+   "title": {
+    "key": "title",
+    "label": "Notice",
+    "kind": "text",
+    "editable": false
+   },
+   "fields": [
+    {
+     "key": "state",
+     "label": "Status",
+     "kind": "option",
+     "editable": false,
+     "placement": "header",
+     "filter": true,
+     "options": [
+      {
+       "value": "unread",
+       "label": "Unread",
+       "intent": "primary"
+      },
+      {
+       "value": "read",
+       "label": "Read"
+      },
+      {
+       "value": "dismissed",
+       "label": "Dismissed"
+      }
+     ]
+    },
+    {
+     "key": "severity",
+     "label": "Severity",
+     "kind": "option",
+     "options": [
+      {
+       "value": "info",
+       "label": "Info"
+      },
+      {
+       "value": "success",
+       "label": "Success"
+      },
+      {
+       "value": "warning",
+       "label": "Warning"
+      },
+      {
+       "value": "error",
+       "label": "Error"
+      }
+     ]
+    },
+    {
+     "key": "about",
+     "label": "About",
+     "kind": "reference",
+     "ref": "*"
+    },
+    {
+     "key": "at",
+     "label": "At",
+     "kind": "timestamp"
+    },
+    {
+     "key": "body",
+     "label": "Body",
+     "kind": "markdown"
+    }
+   ],
+   "policy": {
+    "label": "inherit",
+    "from": "about",
+    "hidden": "not_found",
+    "comments": false,
+    "note": "A notice about something you can no longer see is removed, not redacted."
+   },
+   "permissions": {
+    "list": "notice.view_own",
+    "view": "notice.view_own"
+   },
+   "versioned": false,
+   "status": {
+    "field": "state",
+    "values": [
+     {
+      "value": "unread",
+      "label": "Unread",
+      "category": "todo",
+      "intent": "primary"
+     },
+     {
+      "value": "read",
+      "label": "Read",
+      "category": "done"
+     },
+     {
+      "value": "dismissed",
+      "label": "Dismissed",
+      "category": "done"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "id": "read",
+     "label": "Mark read",
+     "permission": "notice.mark_own"
+    },
+    {
+     "id": "dismiss",
+     "label": "Dismiss",
+     "permission": "notice.mark_own"
+    }
+   ]
+  }
+ },
+ "relations": {
+  "inCompartment": {
+   "inverse": "compartmentHas",
+   "label": "Compartment",
+   "inverseLabel": "Contents",
+   "from": [
+    "soup.lake",
+    "soup.table",
+    "soup.source",
+    "soup.dropzone",
+    "soup.connection",
+    "soup.pipeline",
+    "soup.form",
+    "reports.project",
+    "ops.backup_set"
+   ],
+   "to": [
+    "access.compartment"
+   ],
+   "cardinality": "N:1",
+   "rollup": true,
+   "label_rule": "source_is_label"
+  },
+  "memberOf": {
+   "inverse": "hasMember",
+   "label": "Member of",
+   "inverseLabel": "Members",
+   "from": [
+    "access.person"
+   ],
+   "to": [
+    "access.compartment",
+    "access.team"
+   ],
+   "cardinality": "N:N",
+   "via": "access.membership"
+  },
+  "hasRole": {
+   "inverse": "roleHeldBy",
+   "label": "Role",
+   "inverseLabel": "Held by",
+   "from": [
+    "access.person"
+   ],
+   "to": [
+    "access.role"
+   ],
+   "cardinality": "N:N"
+  },
+  "leads": {
+   "inverse": "ledBy",
+   "label": "Leads",
+   "inverseLabel": "Lead",
+   "from": [
+    "access.person"
+   ],
+   "to": [
+    "access.team"
+   ],
+   "cardinality": "1:N"
+  },
+  "membershipOf": {
+   "inverse": "membershipsOf",
+   "label": "For",
+   "inverseLabel": "Memberships",
+   "from": [
+    "access.membership"
+   ],
+   "to": [
+    "access.person",
+    "access.compartment"
+   ],
+   "cardinality": "N:1"
+  },
+  "labels": {
+   "inverse": "labelledBy",
+   "label": "Labels",
+   "inverseLabel": "Label",
+   "from": [
+    "access.label"
+   ],
+   "to": [
+    "*"
+   ],
+   "cardinality": "1:1"
+  },
+  "inLake": {
+   "inverse": "lakeHas",
+   "label": "Lake",
+   "inverseLabel": "Tables",
+   "from": [
+    "soup.table"
+   ],
+   "to": [
+    "soup.lake"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "columnOf": {
+   "inverse": "hasColumn",
+   "label": "Table",
+   "inverseLabel": "Columns",
+   "from": [
+    "soup.column"
+   ],
+   "to": [
+    "soup.table"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "snapshotOf": {
+   "inverse": "hasSnapshot",
+   "label": "Table",
+   "inverseLabel": "Snapshots",
+   "from": [
+    "soup.snapshot"
+   ],
+   "to": [
+    "soup.table"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "tests": {
+   "inverse": "testedBy",
+   "label": "Tests",
+   "inverseLabel": "Quality tests",
+   "from": [
+    "soup.quality_test"
+   ],
+   "to": [
+    "soup.table",
+    "soup.column"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "derivedFrom": {
+   "inverse": "feeds",
+   "label": "Made from",
+   "inverseLabel": "Used by",
+   "from": [
+    "soup.table",
+    "soup.column"
+   ],
+   "to": [
+    "soup.table",
+    "soup.column",
+    "soup.landing_file"
+   ],
+   "cardinality": "N:N",
+   "lineage": true,
+   "label_rule": "target_dominates_source"
+  },
+  "fromSource": {
+   "inverse": "sourceHas",
+   "label": "Source",
+   "inverseLabel": "Files",
+   "from": [
+    "soup.landing_file"
+   ],
+   "to": [
+    "soup.source"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "droppedInto": {
+   "inverse": "dropzoneHas",
+   "label": "Drop zone",
+   "inverseLabel": "Files",
+   "from": [
+    "soup.landing_file"
+   ],
+   "to": [
+    "soup.dropzone"
+   ],
+   "cardinality": "N:1"
+  },
+  "loadedInto": {
+   "inverse": "loadedFrom",
+   "label": "Loaded into",
+   "inverseLabel": "Loaded from",
+   "from": [
+    "soup.landing_file",
+    "soup.submission"
+   ],
+   "to": [
+    "soup.table"
+   ],
+   "cardinality": "N:N",
+   "lineage": true
+  },
+  "instanceOf": {
+   "inverse": "hasInstance",
+   "label": "Pipeline",
+   "inverseLabel": "Instances",
+   "from": [
+    "soup.pipeline_instance"
+   ],
+   "to": [
+    "soup.pipeline"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "runOf": {
+   "inverse": "hasRun",
+   "label": "Of",
+   "inverseLabel": "Runs",
+   "from": [
+    "soup.pipeline_run"
+   ],
+   "to": [
+    "soup.pipeline_instance"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "usesConnection": {
+   "inverse": "usedBy",
+   "label": "Connection",
+   "inverseLabel": "Used by",
+   "from": [
+    "soup.pipeline_instance"
+   ],
+   "to": [
+    "soup.connection"
+   ],
+   "cardinality": "N:1"
+  },
+  "writes": {
+   "inverse": "writtenBy",
+   "label": "Writes",
+   "inverseLabel": "Written by",
+   "from": [
+    "soup.pipeline",
+    "soup.pipeline_run",
+    "soup.form"
+   ],
+   "to": [
+    "soup.table"
+   ],
+   "cardinality": "N:N",
+   "lineage": true
+  },
+  "reads": {
+   "inverse": "readBy",
+   "label": "Reads",
+   "inverseLabel": "Read by",
+   "from": [
+    "soup.pipeline",
+    "soup.pipeline_run",
+    "reports.run",
+    "studio.workspace"
+   ],
+   "to": [
+    "soup.table",
+    "soup.snapshot"
+   ],
+   "cardinality": "N:N",
+   "lineage": true,
+   "label_rule": "reader_label_rises"
+  },
+  "wroteSnapshot": {
+   "inverse": "writtenByRun",
+   "label": "Wrote",
+   "inverseLabel": "Written by",
+   "from": [
+    "soup.pipeline_run"
+   ],
+   "to": [
+    "soup.snapshot"
+   ],
+   "cardinality": "1:N"
+  },
+  "maintains": {
+   "inverse": "maintainedBy",
+   "label": "Maintains",
+   "inverseLabel": "Maintenance",
+   "from": [
+    "soup.system_job"
+   ],
+   "to": [
+    "soup.lake"
+   ],
+   "cardinality": "N:1"
+  },
+  "submittedTo": {
+   "inverse": "hasSubmission",
+   "label": "Form",
+   "inverseLabel": "Submissions",
+   "from": [
+    "soup.submission"
+   ],
+   "to": [
+    "soup.form"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "ownedBy": {
+   "inverse": "owns",
+   "label": "Owner",
+   "inverseLabel": "Owns",
+   "from": [
+    "soup.table",
+    "soup.source",
+    "soup.connection",
+    "soup.pipeline",
+    "soup.form",
+    "studio.workspace",
+    "reports.project",
+    "reports.report",
+    "reports.template",
+    "access.compartment"
+   ],
+   "to": [
+    "access.person",
+    "access.team"
+   ],
+   "cardinality": "N:1"
+  },
+  "inWorkspace": {
+   "inverse": "workspaceHas",
+   "label": "Workspace",
+   "inverseLabel": "Notebooks",
+   "from": [
+    "studio.notebook"
+   ],
+   "to": [
+    "studio.workspace"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "scopedTo": {
+   "inverse": "scopes",
+   "label": "Scope",
+   "inverseLabel": "Workspaces",
+   "from": [
+    "studio.workspace"
+   ],
+   "to": [
+    "access.compartment"
+   ],
+   "cardinality": "N:N",
+   "label_rule": "source_is_label"
+  },
+  "inProject": {
+   "inverse": "projectHas",
+   "label": "Project",
+   "inverseLabel": "Reports",
+   "from": [
+    "reports.report"
+   ],
+   "to": [
+    "reports.project"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "revisionOf": {
+   "inverse": "hasRevision",
+   "label": "Of",
+   "inverseLabel": "Revisions",
+   "from": [
+    "reports.revision"
+   ],
+   "to": [
+    "reports.report",
+    "reports.template",
+    "soup.pipeline",
+    "studio.notebook"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "runOfReport": {
+   "inverse": "reportRuns",
+   "label": "Report",
+   "inverseLabel": "Runs",
+   "from": [
+    "reports.run"
+   ],
+   "to": [
+    "reports.report"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "ranRevision": {
+   "inverse": "ranAs",
+   "label": "Ran",
+   "inverseLabel": "Runs",
+   "from": [
+    "reports.run",
+    "soup.pipeline_run"
+   ],
+   "to": [
+    "reports.revision"
+   ],
+   "cardinality": "N:1"
+  },
+  "versionOf": {
+   "inverse": "hasVersion",
+   "label": "Report",
+   "inverseLabel": "Versions",
+   "from": [
+    "reports.version"
+   ],
+   "to": [
+    "reports.report"
+   ],
+   "cardinality": "N:1",
+   "rollup": true
+  },
+  "sealedFrom": {
+   "inverse": "produced",
+   "label": "From run",
+   "inverseLabel": "Produced",
+   "from": [
+    "reports.version"
+   ],
+   "to": [
+    "reports.run"
+   ],
+   "cardinality": "1:1",
+   "label_rule": "target_label_is_source_label"
+  },
+  "fromTemplate": {
+   "inverse": "appliedAs",
+   "label": "Template",
+   "inverseLabel": "Reports from it",
+   "from": [
+    "reports.report"
+   ],
+   "to": [
+    "reports.template"
+   ],
+   "cardinality": "N:1"
+  },
+  "backsUp": {
+   "inverse": "backedUpBy",
+   "label": "Backs up",
+   "inverseLabel": "Backups",
+   "from": [
+    "ops.backup_set"
+   ],
+   "to": [
+    "access.compartment",
+    "soup.lake"
+   ],
+   "cardinality": "N:1"
+  },
+  "about": {
+   "inverse": "subjectOf",
+   "label": "About",
+   "inverseLabel": "Events",
+   "from": [
+    "audit.event",
+    "audit.alert",
+    "platform.notice"
+   ],
+   "to": [
+    "*"
+   ],
+   "cardinality": "N:1"
+  },
+  "by": {
+   "inverse": "did",
+   "label": "By",
+   "inverseLabel": "Did",
+   "from": [
+    "audit.event",
+    "reports.revision",
+    "soup.submission"
+   ],
+   "to": [
+    "access.person"
+   ],
+   "cardinality": "N:1"
+  }
+ }
+}
