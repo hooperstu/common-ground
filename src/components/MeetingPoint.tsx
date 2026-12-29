@@ -1,0 +1,86 @@
+import clsx from 'clsx'
+import { engine, type PersonResult, type Snapshot } from '../engine'
+import { formatDuration, formatMiles } from '../lib/fairness'
+import type { JourneyPart } from '../lib/travel'
+import { Button, Callout, Heading, Link, Panel, PropertyList, Spinner, Text } from '../vendor/noodle'
+import { PersonPin } from './PersonPin'
+
+export function MeetingPoint({ state: { people, result, status, selected } }: { state: Snapshot }) {
+  if (people.length < 2) return null
+  return (
+    <Panel fit title="Meeting point" status={status.kind === 'working' && <Spinner label="Calculating" />}>
+      {status.kind === 'error' && (
+        <div className="p-3">
+          <Callout intent="danger" action={<Button size="sm" onClick={() => engine.retry()}>Try again</Button>}>{status.message}</Callout>
+        </div>
+      )}
+      {result && (
+        <>
+          <div className="flex items-start justify-between gap-3 border-b border-line p-3">
+            <div className="flex min-w-0 flex-col">
+              <Heading level={3} size="lg">{result.town || `${result.point.lat.toFixed(4)}, ${result.point.lng.toFixed(4)}`}</Heading>
+              {result.area && <Text kind="caption" tone="muted">{result.area}</Text>}
+            </div>
+            <Text><Link external href={`https://www.google.com/maps/search/?api=1&query=${result.point.lat},${result.point.lng}`}>Map</Link></Text>
+          </div>
+          <div className="border-b border-line p-3" data-numeric>
+            <PropertyList
+              items={[
+                ['Average', formatDuration(result.average)],
+                ['Longest', formatDuration(result.longest)],
+                ['Shortest', formatDuration(result.shortest)],
+                ['Gap', formatDuration(result.longest - result.shortest)],
+                ...(result.cars != null ? [['Cars', result.cars] as const] : []),
+              ]}
+            />
+          </div>
+          <ul aria-label="Routes" className="divide-y divide-line">
+            {result.people.map((r) => <Route key={r.person.id} route={r} longest={result.longest} selected={selected === r.person.id} />)}
+          </ul>
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function partName({ mode, from, to }: JourneyPart): string {
+  const verb = { drive: 'Drive', transit: 'Public transport', fly: 'Fly' }[mode]
+  return from && to ? `${verb}, ${from} to ${to}` : verb
+}
+
+function details(r: PersonResult): string {
+  const out = [formatMiles(r.metres)]
+  if (r.car) out.push(`${r.car.driving ? 'Driving' : 'With'} ${r.car.with.join(', ')}`)
+  if (r.via) out.push(`via ${r.via}`)
+  return out.join(' · ')
+}
+
+/** Press to bring this person's route to the front of the map; press again to put it back. */
+function Route({ route: r, longest, selected }: { route: PersonResult; longest: number; selected: boolean }) {
+  const { person } = r
+  return (
+    <li>
+      <button
+        type="button" aria-pressed={selected} onClick={() => engine.select(selected ? null : person.id)}
+        className={clsx('flex w-full items-start gap-2 p-3 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-focus', selected && 'bg-primary-soft')}
+      >
+        <PersonPin person={person} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <Text weight="semibold">{person.name}</Text>
+            <Text numeric>{formatDuration(r.seconds)}</Text>
+          </span>
+          <span aria-hidden className="h-1 overflow-hidden rounded-sm bg-surface-active">
+            <span className="block h-full rounded-sm" style={{ width: `${longest ? (r.seconds / longest) * 100 : 0}%`, background: person.color }} />
+          </span>
+          {r.parts?.map((part, i) => (
+            <Text key={i} kind="caption" tone="muted" numeric>
+              {part.label ?? partName(part)} · {formatDuration(part.seconds)}
+            </Text>
+          ))}
+          <Text kind="caption" tone="muted" numeric>{details(r)}</Text>
+        </span>
+      </button>
+    </li>
+  )
+}

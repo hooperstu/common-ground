@@ -13,7 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
-import { fromHash, readSaved, readStore, writeStore, type Saved } from './lib/saved'
+import { fromHash, readSaved, readStore, writeStore, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
 export type Person = F.LatLng & {
@@ -27,7 +27,11 @@ export type Person = F.LatLng & {
   ride: number | null
   /** How this person collects passengers, when they have any. */
   carMode: F.CarMode
+  /** 'any' takes the fastest way; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
+  travel: TravelChoice
 }
+
+export type TravelChoice = 'any' | 'drive' | 'transit' | 'fly'
 
 /** One line on the map: a solo journey, a shared car, a drive to a meet point, or a flight. Coordinates are [lng, lat]. */
 export type Leg = {
@@ -127,8 +131,15 @@ export class Engine {
   getSnapshot = () => this.snapshot
 
   private publish() {
-    this.snapshot = { people: this.people, alpha: this.alpha, selected: this.selected, status: this.status, result: this.result() }
+    this.snapshot = { people: this.people, alpha: this.alpha, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
     this.listeners.forEach((fn) => fn())
+  }
+
+  /** While times for a new person or place are on their way, the last answer stays up, so the screen doesn't jump. */
+  private lastResult(): Result | null {
+    const last = this.snapshot.result
+    const here = new Set(this.people.map((p) => p.id))
+    return last && this.people.length > 1 && this.status.kind !== 'error' && last.people.every((r) => here.has(r.person.id)) ? last : null
   }
 
   /** Opens a shared link, or the list saved in this browser. */
@@ -150,7 +161,7 @@ export class Engine {
     const index = new Map(this.people.map((p, i) => [p.id, i]))
     return {
       a: Math.round(this.alpha * 100),
-      p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h']),
+      p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h', TRAVEL_CODE[p.travel]]),
     }
   }
 
@@ -162,7 +173,7 @@ export class Engine {
     const id = this.nextId++
     this.people = [...this.people, {
       id, name: name.trim() || `Person ${this.people.length + 1}`, label: place.label, lat: place.lat, lng: place.lng,
-      w: 0, ride: null, carMode: 'home', color: nextColour(this.people.map((p) => p.color)),
+      w: 0, ride: null, carMode: 'home', travel: 'any', color: nextColour(this.people.map((p) => p.color)),
     }]
     this.peopleChanged()
     return true
@@ -210,6 +221,11 @@ export class Engine {
   }
   setCarMode(id: number, carMode: F.CarMode) {
     this.edit(id, { carMode })
+    this.peopleChanged()
+  }
+
+  setTravel(id: number, travel: TravelChoice) {
+    this.edit(id, { travel })
     this.peopleChanged()
   }
 
@@ -424,7 +440,8 @@ export class Engine {
     const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venue.get(id)?.t(key), this.alpha)
     if (!scored.length) {
       if (all.length && gridReady && !needRows && !this.waitingForHomes()) this.status = { kind: 'error', message: 'No route found for everyone.' }
-      // A point from before this change may lack times for a new person: hide it until they arrive.
+      this.best = null
+      this.zone = null
       this.publish()
       return
     }

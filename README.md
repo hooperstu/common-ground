@@ -6,7 +6,8 @@ Add people by postcode or address, set how much each person should travel, and t
 fairest meeting point, a zone of almost-as-good spots around it, every person's route in its own
 colour and a summary of each drive. Everything updates live as you move the sliders.
 
-It is a single static page with no build step and no running costs, hosted on GitHub Pages.
+It is a static site with no running costs, hosted on GitHub Pages and built with React and the
+[Noodle](https://github.com/hooperstu/Noodle) design system.
 
 ## How it works
 
@@ -41,18 +42,33 @@ The list is saved in your browser, and **Share link** copies a URL containing th
 
 ## Run locally
 
-Any static file server works, for example:
+Needs Node 22.6 or later.
 
 ```sh
-python3 -m http.server 8000
+npm install
+npm run dev      # serve with live reload
+npm run check    # Noodle copy unchanged, Noodle lint, types, tests
+npm run build    # check, then write the site to dist/
 ```
 
-Then open http://localhost:8000. Run the maths tests with `node tests/fairness.test.js`.
+## Where things live
+
+| Path | What |
+|---|---|
+| `src/engine.ts` | Holds the list, runs the calculation and publishes a snapshot for the screens |
+| `src/lib/` | Plain functions: scoring, address lookup, travel times, saved lists and share links |
+| `src/components/`, `src/App.tsx` | The screens and the map, made from Noodle components |
+| `src/config.ts` | The free services used, and their limits |
+| `src/vendor/noodle/` | Noodle, copied from its `releases/` folder. Don't edit it: to upgrade, replace the folder |
+
+## Publish
+
+The live site is the `gh-pages` branch, which holds the contents of `dist/`.
 
 ## Free services and fair use
 
 The public OSRM, Nominatim and OpenStreetMap tile servers are free community services with usage
 policies. The app spaces out its requests and caches results. If you expect heavy use, point
-`config.js` at your own OSRM server.
+`src/config.ts` at your own OSRM server.
 
 Map data © OpenStreetMap contributors.
