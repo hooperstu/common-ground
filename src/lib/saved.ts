@@ -6,7 +6,8 @@ type Row = [name: string, label: string, lat: number, lng: number, w: number, ri
 export type Saved = {
   /** From 2, the 'm' or 'h' in a row is how that person joins their driver. Before, it was how a driver collected everyone. */
   v: 2
-  a: number
+  /** The group's fairness slider, in links from before it was removed. */
+  a?: number
   g?: 'f' | 'c' | 'e'
   p: Row[]
 }
@@ -18,9 +19,8 @@ export const TRAVEL_CODE = { any: 'a', drive: 'd', transit: 't', fly: 'f' } as c
 const STORE_KEY = 'common-ground:v1'
 
 /** `ride` is the driver's index in the list. Bad rows are dropped, and a passenger can't also be a driver. */
-export function readSaved(data: any, max: number): { alpha: number; goal: 'fastest' | 'cheapest' | 'economic'; people: SavedPerson[] } | null {
+export function readSaved(data: any, max: number): { goal: 'fastest' | 'cheapest' | 'economic'; people: SavedPerson[] } | null {
   if (!data || !Array.isArray(data.p)) return null
-  const a = data.a == null || !Number.isFinite(Number(data.a)) ? 75 : Number(data.a)
   const rows: any[] = data.p.slice(0, max).map((r: unknown) => (Array.isArray(r) ? r : []))
   const ok = rows.map((r) => Number.isFinite(r[2]) && Number.isFinite(r[3]))
   const place = new Map<number, number>()
@@ -39,7 +39,7 @@ export function readSaved(data: any, max: number): { alpha: number; goal: 'faste
   }
   const asked = people.map((p) => p.ride)
   people.forEach((p, i) => { if (p.ride === i || (p.ride != null && asked[p.ride] != null && asked[p.ride] !== p.ride)) p.ride = null })
-  return { alpha: Math.min(1, Math.max(0, a / 100)), goal: data.g === 'c' ? 'cheapest' : data.g === 'e' ? 'economic' : 'fastest', people }
+  return { goal: data.g === 'c' ? 'cheapest' : data.g === 'e' ? 'economic' : 'fastest', people }
 }
 
 export const encode = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')

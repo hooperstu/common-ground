@@ -20,7 +20,7 @@ const DASH_PX = 14
 /** Dashes in line widths. A shared car paints one stripe per person, longest first, so together they alternate. */
 function dashOf(leg: Leg, stripe: number, width: number): number[] {
   if (!leg.exact && leg.mode !== 'fly') return [1, 3]
-  if (leg.mode === 'fly') return [3, 1.5]
+  if (leg.mode === 'fly' && leg.colours.length < 2) return [3, 1.5]
   if (leg.mode === 'transit') return [1, 1]
   if (leg.toMeetPoint) return [2, 1.5]
   const n = leg.colours.length

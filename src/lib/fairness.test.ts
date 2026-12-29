@@ -10,30 +10,43 @@ assert.strictEqual(F.weightMultiplier(0), 1);
 assert.strictEqual(F.weightMultiplier(-100), 4);
 assert.strictEqual(F.weightMultiplier(100), 0.25);
 
-// Two people, a line of candidates between them; time = distance along the line.
+// Two people, a line of candidates between them; effort = distance along the line.
 const people = [{ id: 1, w: 0 }, { id: 2, w: 0 }];
 const cands = Array.from({ length: 11 }, (_, i) => ({ key: 'k' + i, lat: 52, lng: -2 + i * 0.1, spacing: 5 }));
 const time = (pid, key) => { const i = Number(key.slice(1)); return (pid === 1 ? i : 10 - i) * 600; };
-let best = F.scoreCandidates(people, cands, time, 1)[0];
+let best = F.scoreCandidates(people, cands, time)[0];
 assert.strictEqual(best.cand.key, 'k5', 'equal weights meet in the middle');
 
 // Person 1 should travel less: the point moves towards them.
 people[0].w = -100;
-best = F.scoreCandidates(people, cands, time, 1)[0];
-assert.strictEqual(best.cand.key, 'k2', 'travel-less person gets a shorter drive (4x weight -> 2 vs 8)');
+best = F.scoreCandidates(people, cands, time)[0];
+assert.strictEqual(best.cand.key, 'k1', 'travel-less person gets a much shorter drive');
 
 // Missing data excludes a candidate.
-const partial = F.scoreCandidates(people, cands, (p, k) => (k === 'k2' ? null : time(p, k)), 1);
+const partial = F.scoreCandidates(people, cands, (p, k) => (k === 'k2' ? null : time(p, k)));
 assert.ok(!partial.some((s) => s.cand.key === 'k2'));
 
 // Zone is an ellipse polygon around the best point.
-const z = F.fairZone(F.scoreCandidates([{ id: 1, w: 0 }, { id: 2, w: 0 }], cands, time, 0.75));
+const z = F.fairZone(F.scoreCandidates([{ id: 1, w: 0 }, { id: 2, w: 0 }], cands, time));
 assert.ok(z.polygon.length === 72 && z.rx >= z.ry && z.rx > 0);
 
 // Coarse grid stays bounded.
 const g = F.coarseGrid([{ lat: 50.1, lng: -5.5 }, { lat: 58.6, lng: -3.0 }, { lat: 52.6, lng: 1.7 }]);
 assert.ok(g.points.length <= 260 && g.points.length > 50, `grid size ${g.points.length}`);
 assert.strictEqual(F.formatDuration(3660), '1 h 1 min');
+})
+
+test('effort balances time and distance, and a mile by air is far less than a mile by road', () => {
+  assert.strictEqual(F.effort(3600, 80000), 3600);
+  assert.strictEqual(F.effort(3600, 160000), 5400);
+  assert.strictEqual(F.effort(3600, 0, 800000), 3600);
+})
+
+test('nobody is sent further just to match the longest journey', () => {
+  // One person has five hours to travel wherever they go, a few minutes less at `far`. The others live near `near`.
+  const people = [1, 2, 3, 4].map((id) => ({ id, w: 0 }));
+  const effort = (id, key) => (id === 1 ? (key === 'far' ? 5 : 5.1) : key === 'far' ? 3 : 1) * 3600;
+  assert.strictEqual(F.scoreCandidates(people, [{ key: 'far' }, { key: 'near' }], effort)[0].cand.key, 'near');
 })
 
 // A straight road: every place is a number of minutes along it. Side roads add `off` minutes to reach.

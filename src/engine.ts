@@ -13,7 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
-import { choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
+import { burdenOf, choose, crossingCost, fuelCost, PRICES, type Choice, type Goal, type Ways } from './lib/options'
 import { airport, airportId, airportsWithin, distanceKm, flightBetween, mayFly, nearbyAirports, type Airport } from './lib/flights'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, transitTimes, TRANSIT_BATCH, type JourneyPart, type TravelMode } from './lib/travel'
@@ -73,6 +73,8 @@ export type PersonResult = {
     /** They go straight to the meeting point in their own car: joining on the way would only take them back on themselves. */
     direct: boolean
   } | null
+  /** They share a car, but the meeting point is so far that flying suits the people in it better. */
+  leftCar: boolean
   /** Estimated cost in pounds, when known. */
   cost?: number
   /** Their own travel choice couldn't get them there, so another way is shown. */
@@ -100,8 +102,6 @@ export type Status = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; m
 
 export type Snapshot = {
   people: Person[]
-  /** 0 = least total travel, 1 = most even. */
-  alpha: number
   goal: Goal
   selected: number | null
   status: Status
@@ -112,7 +112,14 @@ export type Snapshot = {
 type Cand = F.Candidate & { fine: boolean; venue?: false; valid?: boolean; snapped?: [number, number] | null; /** Close to a car's stop: never a venue. */ stopOnly?: boolean; /** Somebody's home: neither. */ home?: boolean }
 type CarPlan = F.CarPlan & { sig: string }
 /** One person's journey to any spot, priced. */
-type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice }
+type Trip = { seconds: number; metres: number | null; cost: number; effort: number; choice?: Choice; leftCar?: boolean }
+/** A car whose people fly. `run` is the shared drive to the airport, when anybody joins the driver for it. */
+type AirCar = {
+  run: { airport: Cand; journeys: Map<number, F.Journey<Person>>; plan: F.CarPlan } | null
+  /** Everyone who lands at the same airport and drives on in one hire car. */
+  hire: number[]
+  trips: Map<number, Trip>
+}
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
 /** Spots sharpen until they are this close together. */
@@ -128,7 +135,6 @@ const legKey = (points: F.LatLng[]) => points.map((p) => `${p.lat.toFixed(5)},${
 
 export class Engine {
   private people: Person[] = []
-  private alpha = 0.75
   private goal: Goal = 'fastest'
   private selected: number | null = null
   private status: Status = { kind: 'idle' }
@@ -158,6 +164,8 @@ export class Engine {
   private cars: F.Car<Person>[] = []
   /** Each car's stops as shown on the map, by driver. */
   private plans = new Map<number, CarPlan>()
+  /** Cars whose people fly to the meeting point, by driver: how far they share the way. */
+  private airCars = new Map<number, AirCar>()
   /** Neutral stops used to choose the venue. */
   private venuePlans = new Map<number, CarPlan>()
   /** Stops and venues whose onward drive times are needed. */
@@ -171,7 +179,7 @@ export class Engine {
   private routeGen = 0
 
   private listeners = new Set<() => void>()
-  private snapshot: Snapshot = { people: [], alpha: 0.75, goal: 'fastest', selected: null, status: { kind: 'idle' }, result: null }
+  private snapshot: Snapshot = { people: [], goal: 'fastest', selected: null, status: { kind: 'idle' }, result: null }
 
   /* ---- For the screens ---------------------------------------------- */
 
@@ -182,7 +190,7 @@ export class Engine {
   getSnapshot = () => this.snapshot
 
   private publish() {
-    this.snapshot = { people: this.people, alpha: this.alpha, goal: this.goal, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
+    this.snapshot = { people: this.people, goal: this.goal, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
     this.listeners.forEach((fn) => fn())
   }
 
@@ -199,7 +207,6 @@ export class Engine {
     if (location.hash.startsWith('#d=')) history.replaceState(null, '', location.pathname + location.search)
     const saved = readSaved(shared ?? readStore(), CONFIG.maxPeople)
     if (saved) {
-      this.alpha = saved.alpha
       this.goal = saved.goal
       const first = this.nextId
       for (const p of saved.people) {
@@ -213,7 +220,6 @@ export class Engine {
     const index = new Map(this.people.map((p, i) => [p.id, i]))
     return {
       v: 2,
-      a: Math.round(this.alpha * 100),
       g: GOAL_CODE[this.goal],
       p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h', TRAVEL_CODE[p.travel]]),
     }
@@ -256,10 +262,6 @@ export class Engine {
   /** Live, while the slider moves: only re-scores what is already here. */
   setWeight(id: number, w: number) {
     this.edit(id, { w })
-    this.recompute()
-  }
-  setAlpha(alpha: number) {
-    this.alpha = alpha
     this.recompute()
   }
   setGoal(goal: Goal) {
@@ -396,9 +398,15 @@ export class Engine {
     return this.people.filter((p) => p.ride == null && !this.people.some((q) => q.ride === p.id))
   }
 
+  /** Everyone who might fly. People sharing a car might, when the meeting point is far away. */
+  private flyers() {
+    const alone = new Set(this.soloists())
+    return this.people.filter((p) => !alone.has(p) || p.travel === 'any' || p.travel === 'fly')
+  }
+
   /** Drives from the airports around each spot to that spot, for people who fly in. */
   private async fillAirports(cands: Cand[], gen: number) {
-    if (!this.wide || !this.soloists().some((p) => p.travel === 'any' || p.travel === 'fly')) return
+    if (!this.wide || !this.flyers().length) return
     const todo = cands.filter(isVenue)
       .map((c) => ({ c, from: this.near(c.key, c).filter((a) => airportId(a.code) !== c.key && !this.times.has(tkey(airportId(a.code), c.key))) }))
       .filter((x) => x.from.length)
@@ -584,7 +592,7 @@ export class Engine {
     }
     if (this.wide) {
       const venues = new Set(airportsWithin(box))
-      const access = this.soloists().flatMap((p) => this.near(`p:${p.id}:${p.lat}:${p.lng}`, p))
+      const access = this.flyers().flatMap((p) => this.near(`p:${p.id}:${p.lat}:${p.lng}`, p))
       for (const a of new Set([...venues, ...access])) {
         out.push({ key: airportId(a.code), lat: a.lat, lng: a.lng, spacing: 5, fine: false, venue: venues.has(a) ? undefined : false })
       }
@@ -677,14 +685,17 @@ export class Engine {
       }
       return out
     }
-    // The venue is chosen using neutral stops (no sliders), so a passenger's slider never moves the
-    // venue; the stops actually shown lead to that venue and follow each member's own slider.
-    const anchor = this.cars.length ? F.scoreCandidates(this.people.map((p) => ({ id: p.id, w: 0 })), cands, t, 0.75)[0]?.cand : null
+    // The venue is chosen using neutral stops, so a passenger's slider never moves the venue; the stops actually shown lead to that venue and follow each member's own slider.
+    // Until the stops are known, everyone is taken to travel alone: near enough to say which way the cars will head.
+    const effort = (trip: (id: number, key: string) => Trip | null) => (id: number, key: string) => trip(id, key)?.effort
+    const weights = F.venueWeights(this.people, this.cars)
+    const alone = this.trips(F.journeys(this.people, [], { t, d, plans: new Map() }), 'fastest')
+    const anchor = this.cars.length ? F.scoreCandidates(weights, cands, effort(alone))[0]?.cand : null
     this.venuePlans = planCars(this.venuePlans, anchor ? F.spotNode(anchor) : null, false)
-    // The meeting point is always the fairest on time. The goal changes how people get there, not where they
+    // The meeting point is always the fairest on time and distance. The goal changes how people get there, not where they
     // meet, so the cheapest journeys can never cost more than the fastest ones.
     const venueTrip = this.trips(F.journeys(this.people, this.cars, { t, d, plans: this.venuePlans }), 'fastest')
-    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venueTrip(id, key)?.seconds, this.alpha)
+    const scored = F.scoreCandidates(weights, cands, effort(venueTrip))
     // A stop that has just moved needs new times before venues can be compared: until then keep the last one,
     // as long as everyone's own times to it are known.
     const last = this.best?.cand
@@ -692,9 +703,21 @@ export class Engine {
     const target = scored[0]?.cand ?? (waiting ? last : null)
     const stopsBefore = this.stopsKey()
     this.plans = planCars(this.plans, target ? F.spotNode(target) : null, true)
-    const stopsChanged = stopsBefore !== this.stopsKey()
     this.journeys = F.journeys(this.people, this.cars, { t: this.orEstimate(t, F.roughSeconds), d: this.metres(), plans: this.plans })
     this.trip = this.trips(this.journeys, this.goal)
+    this.airCars = new Map()
+    if (target) for (const car of this.cars) {
+      const air = this.airCar(car, target, spots, t, hubs)
+      if (!air) continue
+      this.airCars.set(car.driver.id, air)
+      // The stops to show are the ones on the way to the airport.
+      if (air.run) this.plans.set(car.driver.id, { ...air.run.plan, sig: '' })
+      else this.plans.delete(car.driver.id)
+    }
+    const flying = new Map([...this.airCars.values()].flatMap((a) => [...a.trips]))
+    const trip = this.trip
+    this.trip = (id, key) => (key === target?.key ? flying.get(id) : undefined) ?? trip(id, key)
+    const stopsChanged = stopsBefore !== this.stopsKey()
     const hubsChanged = [...hubs.keys()].some((k) => !this.hubs.has(k))
     this.hubs = hubs
     if (hubsChanged && !this.syncing && this.timesMissing()) this.scheduleSync()
@@ -721,29 +744,111 @@ export class Engine {
     }
   }
 
-  /** Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel. */
+  /**
+   * Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel.
+   * People sharing a car stay in it, unless the driver would fly and going separately suits the car as a whole better.
+   */
   private trips(journeys: Map<number, F.Journey<Person>>, goal: Goal) {
-    const solo = new Map<string, Choice | null>()
+    const solo = new Map<string, Trip | null>()
+    const flown = new Map<string, boolean>()
     const byId = new Map(this.people.map((p) => [p.id, p]))
+    const sharing = new Set(this.cars.flatMap((c) => [c.driver.id, ...c.passengers.map((q) => q.id)]))
+    const alone = (person: Person, cand: Cand): Trip | null => {
+      const k = tkey(person.id, cand.key)
+      let trip = solo.get(k)
+      if (trip === undefined) {
+        const ways = this.ways(person.id, cand.key), crossing = crossingCost(person, cand)
+        // The screen offers no way of travelling to people sharing a car, so only a driver set to drive is held to it.
+        const travel = sharing.has(person.id) && !this.staysInCar(person) ? 'any' : person.travel
+        // Where their own choice can't take them anywhere, the goal decides.
+        const choice = choose(ways, goal, travel, crossing) ?? (this.stuck(person) ? choose(ways, goal, 'any', crossing) : null)
+        const air = choice?.parts.reduce((m, p) => m + (p.mode === 'fly' ? p.metres : 0), 0) ?? 0
+        trip = choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, effort: F.effort(choice.seconds, choice.metres - air, air), choice }
+        solo.set(k, trip)
+      }
+      return trip
+    }
+    const together = (person: Person, j: F.Journey<Person>, cand: Cand): Trip | null => {
+      const seconds = j.t(cand.key), metres = j.d(cand.key) ?? null
+      return seconds == null ? null : { seconds, metres, cost: this.carCost(person, j, cand), effort: F.effort(seconds, metres ?? seconds * F.PACE_KMH.ground / 3.6) }
+    }
+    const carFlies = (car: F.Car<Person>, cand: Cand) => {
+      const k = tkey(car.driver.id, cand.key)
+      let flies = flown.get(k)
+      if (flies === undefined) {
+        flies = !this.staysInCar(car.driver) && alone(car.driver, cand)?.choice?.mode === 'fly'
+        if (flies) {
+          const members = [car.driver, ...car.passengers]
+          const total = (trips: (Trip | null)[]) => trips.reduce((sum, t) => sum + (t ? burdenOf(goal, t.seconds, t.cost) : Infinity), 0)
+          flies = total(members.map((m) => alone(m, cand))) < total(members.map((m) => together(m, journeys.get(m.id)!, cand)))
+        }
+        flown.set(k, flies)
+      }
+      return flies
+    }
     return (id: number, key: string): Trip | null => {
       const j = journeys.get(id), person = byId.get(id), cand = this.candidates.get(key)
       if (!j || !person || !cand) return null
-      if (j.car) {
-        const seconds = j.t(key)
-        return seconds == null ? null : { seconds, metres: j.d(key) ?? null, cost: this.carCost(person, j, cand) }
-      }
-      const k = tkey(id, key)
-      let choice = solo.get(k)
-      if (choice === undefined) {
-        const ways = this.ways(id, key), crossing = crossingCost(person, cand)
-        choice = choose(ways, goal, person.travel, crossing)
-        // Where their own choice can't take them anywhere, the goal decides.
-        if (!choice && this.stuck(person)) choice = choose(ways, goal, 'any', crossing)
-        solo.set(k, choice)
-      }
-      return choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
+      if (!j.car) return alone(person, cand)
+      if (!carFlies(j.car, cand)) return together(person, j, cand)
+      const trip = alone(person, cand)
+      return trip && { ...trip, leftCar: true }
     }
   }
+
+  /**
+   * How a car's people share the way when they fly: whoever suits the driver's airport rides there with them and takes
+   * the same flight, and everyone landing at one airport shares a hire car. Null when the car drives all the way.
+   */
+  private airCar(car: F.Car<Person>, venue: Cand, spots: Cand[], t: F.Lookup, hubs: Map<F.OriginId, F.Node>): AirCar | null {
+    const members = [car.driver, ...car.passengers]
+    const trips = new Map(members.flatMap((m): [number, Trip][] => { const trip = this.trip(m.id, venue.key); return trip ? [[m.id, trip]] : [] }))
+    const lead = trips.get(car.driver.id)
+    if (!lead?.leftCar || !lead.choice) return null
+    const flightOf = (trip?: Trip) => trip?.choice?.parts.find((p) => p.mode === 'fly')
+    const flight = flightOf(lead)!
+    const from = this.candidates.get(airportId(flight.from!))
+    // Someone collected from home may have no car of their own, so they always go with the driver.
+    const joining = car.passengers.filter((q) => q.carMode === 'home' || flightOf(trips.get(q.id))?.from === flight.from)
+    let run: AirCar['run'] = null
+    if (from && joining.length) {
+      const shared = { driver: car.driver, passengers: joining }
+      const plan = F.planCar(shared, spots, F.spotNode(from), t)
+      if (plan) {
+        for (const s of plan.stops) if (!s.fixed) hubs.set(s.node.oid, s.node)
+        const everyone = [car.driver, ...joining]
+        const journeys = F.journeys(everyone, [shared], { t: this.orEstimate(t, F.roughSeconds), d: this.metres(), plans: new Map([[car.driver.id, plan]]) })
+        run = { airport: from, journeys, plan }
+        const onward = lead.choice.parts.slice(lead.choice.parts.indexOf(flight))
+        const aboard = everyone.length - plan.direct.length
+        for (const m of everyone) {
+          const j = journeys.get(m.id)!, seconds = j.t(from.key), metres = j.d(from.key)
+          if (seconds == null || metres == null) return null
+          const alone = plan.direct.includes(m.id)
+          const cost = this.carCost(m, j, from) + PRICES.airportParkingEachWay / (alone ? 1 : aboard)
+          const parts: JourneyPart[] = [{ mode: 'drive', seconds, metres, cost, label: alone || aboard < 2 ? undefined : `Shared car to ${airport(flight.from!)!.name} (${flight.from})` }, ...onward]
+          const sum = (f: (p: JourneyPart) => number) => parts.reduce((n, p) => n + f(p), 0)
+          const total = { seconds: sum((p) => p.seconds), metres: sum((p) => p.metres), cost: sum((p) => p.cost ?? 0) }
+          trips.set(m.id, { ...total, effort: F.effort(total.seconds, total.metres - flight.metres, flight.metres), choice: { ...lead.choice, ...total, parts } })
+        }
+      }
+    }
+    const hire = members.filter((m) => {
+      const parts = trips.get(m.id)?.choice?.parts
+      return parts?.at(-1)?.hire && flightOf(trips.get(m.id))?.to === flight.to
+    }).map((m) => m.id)
+    if (hire.length > 1) for (const id of hire) {
+      const trip = trips.get(id)!, parts = [...trip.choice!.parts], last = parts.pop()!
+      const cost = (last.cost ?? 0) / hire.length
+      parts.push({ ...last, cost, label: `Hire car shared by ${hire.length}` })
+      const total = trip.cost - (last.cost ?? 0) + cost
+      trips.set(id, { ...trip, cost: total, choice: { ...trip.choice!, cost: total, parts } })
+    }
+    return { run, hire, trips }
+  }
+
+  /** Someone who chose to drive before others joined their car. */
+  private staysInCar(p: Person) { return p.travel === 'drive' && this.people.some((q) => q.ride === p.id) }
 
   /** The way this person chose reaches none of the spots. False while its times are still on their way. */
   private stuck(p: Person) {
@@ -849,21 +954,33 @@ export class Engine {
           aboard.push(q.id)
         }
       })
-      drive(venue, plan.stops.length)
-      for (const m of [car.driver, ...car.passengers]) if (!plan.direct.includes(m.id)) inCar.add(m.id)
+      const run = this.airCars.get(car.driver.id)?.run
+      drive(run ? this.spotPoint(run.airport) : venue, plan.stops.length)
+      for (const id of aboard) inCar.add(id)
     }
-    for (const p of this.people) if (!inCar.has(p.id)) {
+    const shared = new Map<string, LegPlan>()
+    for (const p of this.people) if (!inCar.has(p.id) || this.airCars.has(p.ride ?? p.id)) {
+      const air = this.airCars.get(p.ride ?? p.id)
       const choice = this.trip(p.id, this.best.cand.key)?.choice
       let at: F.LatLng = p
-      const stages = choice?.parts.length ? choice.parts : [{ mode: 'drive' as const }]
+      const stages: Pick<JourneyPart, 'mode' | 'from' | 'to' | 'hire'>[] = choice?.parts.length ? choice.parts : [{ mode: 'drive' }]
       stages.forEach((part, i) => {
         const next = stages[i + 1]
         const flight = part.mode === 'fly' ? flightBetween(part.from!, part.to!) : null
         const points: F.LatLng[] = flight ? flight.stops.map((c) => airport(c)!)
           : [at, (next?.mode === 'fly' && airport(next.from!)) || venue]
         at = points[points.length - 1]
+        // Their share of the drive to the airport is already drawn.
+        if (i === 0 && inCar.has(p.id)) return
+        // A flight or hire car they share with others from their car is one line for all of them.
+        const k = air && (part.mode === 'fly' || (part.hire && air.hire.includes(p.id))) ? `${p.ride ?? p.id}/${part.mode}/${legKey(points)}` : ''
+        const known = shared.get(k)
+        if (known) { known.people.push(p.id); return }
         // Arriving at a meeting point in the airport itself leaves nothing to draw.
-        if (distanceKm(points[0], at) > 0.05) out.push({ id: `p${p.id}${i ? `:${i}` : ''}`, mode: part.mode, people: [p.id], points, main: stages.length === 1, toMeetPoint: false })
+        if (distanceKm(points[0], at) <= 0.05) return
+        const leg: LegPlan = { id: `p${p.id}${i ? `:${i}` : ''}`, mode: part.mode, people: [p.id], points, main: stages.length === 1, toMeetPoint: false }
+        out.push(leg)
+        if (k) shared.set(k, leg)
       })
     }
     return out
@@ -911,7 +1028,7 @@ export class Engine {
     const byId = new Map(this.people.map((p) => [p.id, p]))
     const people: PersonResult[] = []
     for (const person of this.people) {
-      const j = this.journeys.get(person.id)
+      const j = this.airCars.get(person.ride ?? person.id)?.run?.journeys.get(person.id) ?? this.journeys.get(person.id)
       const trip = this.trip(person.id, key)
       // Someone's times are still on their way: no result to show yet.
       if (!j || !trip) return null
@@ -920,15 +1037,16 @@ export class Engine {
       const roads = [...new Set(routes.flatMap((route) => route?.via.split(', ').filter(Boolean) ?? []))]
       people.push({
         person, seconds: trip.seconds, metres: trip.metres, cost: trip.cost,
-        unmet: trip.choice && person.travel !== 'any' && trip.choice.mode !== person.travel ? person.travel : undefined,
+        unmet: trip.choice && !trip.leftCar && person.travel !== 'any' && trip.choice.mode !== person.travel ? person.travel : undefined,
         parts: trip.choice && trip.choice.mode !== 'drive' ? trip.choice.parts : undefined, via: exact ? roads.slice(0, 3).join(', ') : '', exact,
-        car: j.car && {
+        leftCar: !!trip.leftCar,
+        car: j.car && !trip.leftCar ? {
           driving: j.car.driver.id === person.id,
           with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id && !j.plan?.direct.includes(m.id)).map((m) => m.name),
           meetPoint: (j.own ?? 0) > 0, stops: j.plan?.stops.length ?? 0,
           stop: j.stop == null || j.stop < 0 ? null : j.stop + 1, ownSeconds: j.own ?? 0,
           direct: j.plan?.direct.includes(person.id) ?? false,
-        },
+        } : null,
       })
     }
     const times = people.map((p) => p.seconds)
@@ -936,7 +1054,7 @@ export class Engine {
     return {
       point: this.point(), town: place?.town ?? '', area: place?.area ?? '', zone: this.zone,
       average: times.reduce((a, b) => a + b, 0) / times.length, longest: Math.max(...times), shortest: Math.min(...times),
-      cars: this.cars.length ? this.people.length - this.cars.reduce((n, c) => n + c.passengers.length - (this.plans.get(c.driver.id)?.direct.length ?? 0), 0) : null,
+      cars: this.cars.length ? this.people.length - this.cars.reduce((n, c) => n + (this.airCars.has(c.driver.id) ? this.plans.get(c.driver.id)?.stops.reduce((k, s) => k + s.riders.length, 0) ?? 0 : c.passengers.length - (this.plans.get(c.driver.id)?.direct.length ?? 0)), 0) : null,
       people: people.sort((a, b) => b.seconds - a.seconds),
       legs: plan.map(({ points, main: _main, ...leg }) => {
         const route = leg.mode === 'drive' ? this.routes.get(legKey(points)) : undefined

@@ -16,10 +16,11 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 2. **Drive-time grid.** The app lays a grid of candidate spots over everyone's area and fetches the
    drive time from every person to every spot from the public [OSRM](https://project-osrm.org)
    server, in a handful of table requests. Spots far from any road (sea, moorland) are dropped.
-3. **Fairness score (runs in the browser).** Each person's drive time is multiplied by their weight:
-   sliding towards *travel less* makes their minutes count up to 4× as much; *travel more* down to ¼.
-   Each spot's score is a blend of the *longest* weighted drive and the *average* weighted drive,
-   set by the "What does fair mean?" slider. The lowest score wins. Because this uses cached drive
+3. **Fairness score (runs in the browser).** What a journey asks of someone is half its time and half its distance,
+   with a mile by air counted as a tenth of a mile by road (`effort` in `src/lib/fairness.ts`). It is multiplied by
+   their weight: sliding towards *travel less* makes it count up to 4× as much; *travel more* down to ¼. A spot's score
+   is the root mean square across the group, and the lowest wins. Harder journeys count for more, which keeps things
+   even, but every journey counts, so nobody is sent further just to match the longest one. Because this uses cached
    times, moving any slider updates the result instantly with no network calls.
 4. **Sharpening.** Once things settle, a finer grid is fetched around the winner.
 5. **Fair zone.** Every spot scoring within about 4% (or 3 minutes) of the best is fitted with an
@@ -30,7 +31,7 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 ## Driving, public transport and flying
 
 Each person travelling alone can be set to drive, take public transport or fly, or be left on automatic. People
-sharing a car drive.
+sharing a car drive, or fly when the meeting point is so far that it suits the car's people better: see Lift sharing.
 
 - **Flights** are considered when any two people are 300 km or more apart. Routes come from Eurostat's yearly
   passenger counts, so two airports are joined only if at least 10,000 people a year fly between them. About 240 of the
@@ -74,6 +75,10 @@ A car can make several stops. Each one is placed where it adds least to the pass
 the car's trip, and never far back along a passenger's own way to the venue. Stops within ten minutes'
 drive of each other become one. If the only sensible stop is at or beside the venue, that passenger
 drives straight there.
+
+When the group flies, whoever suits the driver's airport shares the drive there and the flight, and everyone from the car
+who lands at the same airport shares a hire car. Anyone better off leaving from another airport makes their own way
+there, unless they are collected from home. A driver set to drive before others joined keeps the car on the road.
 
 Shared journeys count in full for everyone in the car, so the fairest venue accounts for detours and
 stops, and still updates live as the sliders move.

@@ -2,7 +2,7 @@
 // No DOM or network code lives here, so it can be tested on its own (see fairness.test.ts).
 export type LatLng = { lat: number; lng: number }
 export type Candidate = LatLng & { key: string; spacing: number }
-export type Scored<C = Candidate> = { cand: C; times: number[]; score: number }
+export type Scored<C = Candidate> = { cand: C; efforts: number[]; score: number }
 export type Weighted = { id: number; w: number }
 /** How a passenger joins their driver: collected from home, or at a stop on the car's way. */
 export type CarMode = 'home' | 'meet'
@@ -106,25 +106,30 @@ export function fineGrid(center: LatLng, coarseSpacing: number) {
   return latticePoints(box, spacing, 'f');
 }
 
-// people: [{id, w}], candidates: [{key, ...}], getTime(personId, key) -> seconds or null/undefined.
-// alpha 0..1: 0 = least total weighted time, 1 = smallest worst-case weighted time.
-export function scoreCandidates<C extends { key: string }>(people: Weighted[], candidates: C[], getTime: (id: number, key: string) => Seconds, alpha: number): Scored<C>[] {
+/** Speeds that turn distance into time, so the two can be added up. A mile by air is far less trouble than a mile by road. */
+export const PACE_KMH = { ground: 80, air: 800 };
+
+/** What a journey asks of someone, in seconds: half its time, half its distance at an ordinary pace. */
+export function effort(seconds: number, groundMetres: number, airMetres = 0): number {
+  return (seconds + (groundMetres / PACE_KMH.ground + airMetres / PACE_KMH.air) * 3.6) / 2;
+}
+
+// people: [{id, w}], candidates: [{key, ...}], getEffort(personId, key) -> seconds of effort or null/undefined.
+// The score is the root mean square of everyone's weighted effort. The harder someone's journey, the more it counts,
+// which keeps things even; but every journey counts, so nobody is sent further unless it really helps someone else.
+export function scoreCandidates<C extends { key: string }>(people: Weighted[], candidates: C[], getEffort: (id: number, key: string) => Seconds): Scored<C>[] {
   const mult = people.map((p) => weightMultiplier(p.w));
   const scored: Scored<C>[] = [];
   for (const c of candidates) {
-    let max = 0, sum = 0, ok = true;
-    const times = new Array<number>(people.length);
+    let sum = 0, ok = true;
+    const efforts = new Array<number>(people.length);
     for (let i = 0; i < people.length; i++) {
-      const t = getTime(people[i].id, c.key);
-      if (t == null || !isFinite(t)) { ok = false; break; }
-      times[i] = t;
-      const cost = t * mult[i];
-      if (cost > max) max = cost;
-      sum += cost;
+      const e = getEffort(people[i].id, c.key);
+      if (e == null || !isFinite(e)) { ok = false; break; }
+      efforts[i] = e;
+      sum += (e * mult[i]) ** 2;
     }
-    if (!ok) continue;
-    const mean = sum / people.length;
-    scored.push({ cand: c, times, score: alpha * max + (1 - alpha) * mean });
+    if (ok) scored.push({ cand: c, efforts, score: Math.sqrt(sum / people.length) });
   }
   scored.sort((a, b) => a.score - b.score);
   return scored;

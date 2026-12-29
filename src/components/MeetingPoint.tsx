@@ -58,6 +58,7 @@ function partName({ mode, from, to, hire }: JourneyPart): string {
 function details(r: PersonResult): string {
   const out = [formatMiles(r.metres)]
   if (r.cost != null) out.push(pounds(r.cost))
+  if (r.leftCar) out.push('Makes their own way to the airport')
   if (r.car?.direct) out.push('Drives straight there, as no stop on the way would help')
   else if (r.car?.with.length) {
     const { driving, with: names, stop, stops, ownSeconds } = r.car
