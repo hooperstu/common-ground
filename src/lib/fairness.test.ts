@@ -129,3 +129,43 @@ test("a passenger's slider shapes their own stop but never moves the venue", () 
   assert.strictEqual(stop(100), 'main');
   assert.strictEqual(stop(-100), 'door');
 })
+
+test('a passenger whose only sensible stop is the venue drives straight there', () => {
+  const people = [
+    { id: 1, w: 0, ride: null, carMode: 'home', at: 0 },
+    { id: 2, w: 0, ride: 1, carMode: 'meet', at: 150, off: 5 }, // beyond the venue
+    { id: 3, w: 0, ride: 1, carMode: 'meet', at: 40, off: 5 },
+  ];
+  const spots = spotsEvery(5, 160);
+  const t = road(people, spots);
+  const cars = F.buildCars(people);
+  const plan = F.planCar(cars[0], spots, F.spotNode(spots[24]), t);
+  assert.deepStrictEqual(plan.direct, [2]);
+  assert.deepStrictEqual(stopsOf(plan), [['s40', [3]]]);
+  const j = F.journeys(people, cars, { t, d: t, plans: new Map([[1, plan]]) });
+  assert.strictEqual(j.get(2).t('s120'), 35 * 60);
+  assert.strictEqual(j.get(1).t('s120'), 120 * 60);
+})
+
+test('nobody is sent to a door beside the venue just to share the last few minutes', () => {
+  const people = [
+    { id: 1, w: 0, ride: null, carMode: 'home', at: 0 },
+    { id: 2, w: 0, ride: 1, carMode: 'home', at: 115, off: 2 },
+    { id: 3, w: 0, ride: 1, carMode: 'meet', at: 112, off: 30 },
+  ];
+  const spots = spotsEvery(4, 120);
+  const plan = F.planCar(F.buildCars(people)[0], spots, F.spotNode(spots[30]), road(people, spots));
+  assert.deepStrictEqual(stopsOf(plan), [[F.homeKey(people[1]), [2]]]);
+  assert.deepStrictEqual(plan.direct, [3]);
+})
+
+test('a full car is planned quickly enough to follow a slider', () => {
+  const people = Array.from({ length: 13 }, (_, i) => ({ id: i + 1, w: 0, ride: i ? 1 : null, carMode: 'meet', at: i * 9, off: 6 }));
+  const spots = spotsEvery(0.25, 120);
+  const t = road(people, spots);
+  const from = performance.now();
+  F.planCar(F.buildCars(people)[0], spots, F.spotNode(spots[480]), t);
+  const ms = performance.now() - from;
+  console.log(`full car: ${Math.round(ms)} ms`);
+  assert.ok(ms < 1000);
+})

@@ -13,7 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
-import { fromHash, readSaved, readStore, writeStore, type Saved } from './lib/saved'
+import { fromHash, readSaved, readStore, writeStore, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
 export type Person = F.LatLng & {
@@ -27,7 +27,11 @@ export type Person = F.LatLng & {
   ride: number | null
   /** How this person joins the car they ride in. */
   carMode: F.CarMode
+  /** 'any' takes the fastest way; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
+  travel: TravelChoice
 }
+
+export type TravelChoice = 'any' | 'drive' | 'transit' | 'fly'
 
 /** One line on the map: a solo journey, a stretch of a shared car's trip, a drive to a stop, or a flight. Coordinates are [lng, lat]. */
 export type Leg = {
@@ -62,6 +66,8 @@ export type PersonResult = {
     stop: number | null
     /** Seconds they drive to reach that stop. */
     ownSeconds: number
+    /** They go straight to the meeting point in their own car: joining on the way would only take them back on themselves. */
+    direct: boolean
   } | null
   /** Stages of a journey that isn't one drive. */
   parts?: JourneyPart[]
@@ -141,8 +147,15 @@ export class Engine {
   getSnapshot = () => this.snapshot
 
   private publish() {
-    this.snapshot = { people: this.people, alpha: this.alpha, selected: this.selected, status: this.status, result: this.result() }
+    this.snapshot = { people: this.people, alpha: this.alpha, selected: this.selected, status: this.status, result: this.result() ?? this.lastResult() }
     this.listeners.forEach((fn) => fn())
+  }
+
+  /** While times for a new person or place are on their way, the last answer stays up, so the screen doesn't jump. */
+  private lastResult(): Result | null {
+    const last = this.snapshot.result
+    const here = new Set(this.people.map((p) => p.id))
+    return last && this.people.length > 1 && this.status.kind !== 'error' && last.people.every((r) => here.has(r.person.id)) ? last : null
   }
 
   /** Opens a shared link, or the list saved in this browser. */
@@ -165,7 +178,7 @@ export class Engine {
     return {
       v: 2,
       a: Math.round(this.alpha * 100),
-      p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h']),
+      p: this.people.map((p) => [p.name, p.label, +p.lat.toFixed(5), +p.lng.toFixed(5), p.w, p.ride == null ? -1 : index.get(p.ride) ?? -1, p.carMode === 'meet' ? 'm' : 'h', TRAVEL_CODE[p.travel]]),
     }
   }
 
@@ -177,7 +190,7 @@ export class Engine {
     const id = this.nextId++
     this.people = [...this.people, {
       id, name: name.trim() || `Person ${this.people.length + 1}`, label: place.label, lat: place.lat, lng: place.lng,
-      w: 0, ride: null, carMode: 'home', color: nextColour(this.people.map((p) => p.color)),
+      w: 0, ride: null, carMode: 'home', travel: 'any', color: nextColour(this.people.map((p) => p.color)),
     }]
     this.peopleChanged()
     return true
@@ -225,6 +238,11 @@ export class Engine {
   }
   setCarMode(id: number, carMode: F.CarMode) {
     this.edit(id, { carMode })
+    this.peopleChanged()
+  }
+
+  setTravel(id: number, travel: TravelChoice) {
+    this.edit(id, { travel })
     this.peopleChanged()
   }
 
@@ -318,12 +336,14 @@ export class Engine {
     for (const [key, p] of homes) if (!this.candidates.has(key)) this.candidates.set(key, { key, lat: p.lat, lng: p.lng, spacing: 1, fine: true, home: true, valid: true })
   }
 
-  /** Finer spots around each planned stop, so stops can sit close to the people joining there. */
-  private addStopSpots() {
+  /** Finer spots around everyone who drives to a stop, and around each planned stop, closer in on the second pass. */
+  private addStopSpots(pass: number) {
     if (this.coarseSpacing == null) return
     const near = new Map<string, F.Candidate>()
+    const around = (at: F.LatLng, km: number) => { for (const g of F.fineGrid(at, km).points) near.set(g.key, g) }
+    for (const car of F.buildCars(this.people)) for (const q of car.passengers) if (q.carMode === 'meet') around(q, 9)
     for (const plan of [...this.plans.values(), ...this.venuePlans.values()]) for (const stop of plan.stops) {
-      if (!stop.fixed) for (const g of F.fineGrid(stop.node, this.coarseSpacing).points) near.set(g.key, g)
+      if (!stop.fixed) around(stop.node, pass ? Math.max(3, this.coarseSpacing / 3) : this.coarseSpacing)
     }
     // Cap memory: forget spots around stops that have since moved away.
     if ([...this.candidates.values()].filter((c) => c.stopOnly).length > 500) {
@@ -359,7 +379,7 @@ export class Engine {
         this.recompute()
         await this.refine(gen)
         if (gen !== this.syncGen) return
-        if (pass < 2) this.addStopSpots()
+        if (pass < 2) this.addStopSpots(pass)
         if (!this.timesMissing()) break
       }
       if (this.best) this.setStatus({ kind: 'idle' })
@@ -449,7 +469,8 @@ export class Engine {
     if (hubsChanged && !this.syncing && this.timesMissing()) this.scheduleSync()
     if (!scored.length) {
       if (all.length && gridReady && !this.timesMissing()) this.status = { kind: 'error', message: 'No route found for everyone.' }
-      // A point from before this change may lack times for a new person: hide it until they arrive.
+      this.best = null
+      this.zone = null
       this.publish()
       return
     }
@@ -465,7 +486,7 @@ export class Engine {
   }
 
   private stopsKey() {
-    return JSON.stringify([...this.plans].map(([id, plan]) => [id, plan.stops.map((s) => [s.node.key, s.riders])]))
+    return JSON.stringify([...this.plans].map(([id, plan]) => [id, plan.direct, plan.stops.map((s) => [s.node.key, s.riders])]))
   }
 
   /** Until a new stop's real figures arrive: the same road the other way, or a rough estimate. */
@@ -516,7 +537,7 @@ export class Engine {
         }
       })
       drive(venue, plan.stops.length)
-      for (const m of [car.driver, ...car.passengers]) inCar.add(m.id)
+      for (const m of [car.driver, ...car.passengers]) if (!plan.direct.includes(m.id)) inCar.add(m.id)
     }
     for (const p of this.people) if (!inCar.has(p.id)) out.push({ id: `p${p.id}`, mode: 'drive', people: [p.id], points: [p, venue], main: true, toMeetPoint: false })
     return out
@@ -575,9 +596,10 @@ export class Engine {
         person, seconds, metres: j.d(key) ?? null, via: exact ? roads.slice(0, 3).join(', ') : '', exact,
         car: j.car && {
           driving: j.car.driver.id === person.id,
-          with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id).map((m) => m.name),
+          with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id && !j.plan?.direct.includes(m.id)).map((m) => m.name),
           meetPoint: (j.own ?? 0) > 0, stops: j.plan?.stops.length ?? 0,
           stop: j.stop == null || j.stop < 0 ? null : j.stop + 1, ownSeconds: j.own ?? 0,
+          direct: j.plan?.direct.includes(person.id) ?? false,
         },
       })
     }
@@ -586,7 +608,7 @@ export class Engine {
     return {
       point: this.point(), town: place?.town ?? '', area: place?.area ?? '', zone: this.zone,
       average: times.reduce((a, b) => a + b, 0) / times.length, longest: Math.max(...times), shortest: Math.min(...times),
-      cars: this.cars.length ? this.people.length - this.cars.reduce((n, c) => n + c.passengers.length, 0) : null,
+      cars: this.cars.length ? this.people.length - this.cars.reduce((n, c) => n + c.passengers.length - (this.plans.get(c.driver.id)?.direct.length ?? 0), 0) : null,
       people: people.sort((a, b) => b.seconds - a.seconds),
       legs: plan.map(({ points, main: _main, ...leg }) => {
         const route = this.routes.get(legKey(points))

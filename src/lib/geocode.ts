@@ -29,36 +29,21 @@ export async function lookup(query: string): Promise<Place[]> {
   return (res || []).map((r: any) => ({ label: r.display_name.replace(/, United Kingdom$/, ''), lat: Number(r.lat), lng: Number(r.lon) }))
 }
 
-export type ListRow = { name: string; query: string; line: string }
-
-/** "Name, postcode" lines, one per person. The name is optional. */
-export function parseList(text: string): ListRow[] {
-  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
-    const i = line.indexOf(',')
-    return i > 0 ? { name: line.slice(0, i).trim(), query: line.slice(i + 1).trim(), line } : { name: '', query: line, line }
-  })
-}
-
-/** Looks up a pasted list, calling `found` for each row in order. Postcodes go in one request. */
-export async function lookupMany(rows: ListRow[], found: (row: ListRow, place: Place | null) => void) {
-  const postcodes = rows.filter((r) => POSTCODE.test(r.query))
+/** Looks up many places at once, in order. Null where nothing was found. Postcodes go in one request. */
+export async function lookupMany(queries: string[]): Promise<(Place | null)[]> {
+  const postcodes = queries.filter((q) => POSTCODE.test(q))
   const known = new Map<string, Place>()
   if (postcodes.length) {
     try {
       const d = await fetchJson(`${CONFIG.postcodesUrl}/postcodes`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postcodes: postcodes.map((r) => r.query) }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postcodes }),
       })
       for (const x of d.result) if (x.result) known.set(x.query, fromPostcode(x.result))
     } catch { /* looked up one by one below */ }
   }
-  for (const row of rows) {
-    let place = known.get(row.query) ?? null
-    if (!place) {
-      try { place = (await lookup(row.query))[0] ?? null } catch { /* reported as not found */ }
-    }
-    found(row, place)
-  }
+  const out: (Place | null)[] = []
+  for (const q of queries) out.push(known.get(q) ?? (await lookup(q).catch(() => []))[0] ?? null)
+  return out
 }
 
 /** The town and area at a point, for naming the meeting point. */

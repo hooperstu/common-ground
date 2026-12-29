@@ -18,14 +18,14 @@ export type Node = LatLng & { oid: OriginId; key: string }
 export type Spot = LatLng & { key: string; snapped?: [number, number] | null }
 /** Where passengers join a car. Fixed stops are somebody's home. */
 export type Stop = { node: Node; fixed: boolean; riders: number[] }
-/** A car's stops, in driving order. */
-export type CarPlan = { stops: Stop[] }
+/** A car's stops, in driving order. `direct`: passengers whose best stop is the venue itself, so they drive straight there. */
+export type CarPlan = { stops: Stop[]; direct: number[] }
 export type Journey<P extends Rider = Rider> = {
   t: (key: string) => Seconds
   d: (key: string) => Seconds
   car: Car<P> | null
   plan?: CarPlan
-  /** Which stop they join at; -1 for the driver. */
+  /** Which stop they join at; -1 for the driver; undefined when driving straight to the venue. */
   stop?: number
   /** Seconds they drive themselves to that stop. */
   own?: Seconds
@@ -227,13 +227,13 @@ export function spotNode(c: Spot): Node {
 
 // Plan one car's stops on the way to a venue.
 // car: from buildCars; spots: candidate meet points; venue: node; t(oid, key) -> seconds or null.
-// Returns {stops: [{node, fixed, riders: [ids]}]} in driving order, or null if someone cannot be placed.
+// Returns {stops: [{node, fixed, riders: [ids]}], direct: [ids]} with stops in driving order, or null if someone cannot be placed.
 // fixed stops are somebody's home and never move.
 export function planCar<P extends Rider & Weighted & LatLng>(car: Car<P>, spots: Spot[], venue: Node, t: Lookup): CarPlan | null {
   type Joiner = { q: P; home: Node; w: number; direct: number };
   const start = homeNode(car.driver);
-  const direct = t(start.oid, venue.key), rough = roughSeconds(start, venue);
-  const scale = direct != null && direct > 0 && rough > 0 ? Math.min(2, Math.max(0.5, direct / rough)) : 1;
+  const alone = t(start.oid, venue.key), rough = roughSeconds(start, venue);
+  const scale = alone != null && alone > 0 && rough > 0 ? Math.min(2, Math.max(0.5, alone / rough)) : 1;
   // Real drive time if known, else the same road the other way, else an estimate.
   const est = (a: Node, b: Node): number => {
     if (a.key === b.key) return 0;
@@ -304,7 +304,19 @@ export function planCar<P extends Rider & Weighted & LatLng>(car: Car<P>, spots:
     const merged = mergeStops(a, b, i > 0 ? route[i - 1].node : start, i + 2 < route.length ? route[i + 2].node : venue);
     if (merged) { route.splice(i, 2, merged); i = Math.max(0, i - 1); } else i++;
   }
-  return { stops: route.filter((s) => s.riders.length) };
+  // A stop at the end of the trip, or very close to it, is no lift: anyone who would drive there goes straight
+  // to the venue instead, unless that is much further for them. People collected from home stay.
+  const direct: number[] = [];
+  for (let end = route.length - 1; end > 0 && est(route[end].node, venue) <= MERGE_SECONDS; end--) {
+    const stop = route[end];
+    const straight = stop.riders.filter((id) => {
+      const r = riders.get(id)!;
+      return r.home.key !== stop.node.key && r.direct <= (drive(r, stop.node) ?? 0) + MERGE_SECONDS;
+    });
+    direct.push(...straight);
+    stop.riders = stop.riders.filter((id) => !straight.includes(id));
+  }
+  return { stops: route.filter((s) => s.riders.length), direct };
 
   function mergeStops(a: Stop, b: Stop, prev: Node, next: Node): Stop | null {
     const all = [...a.riders, ...b.riders];
@@ -362,6 +374,7 @@ export function journeys<P extends Rider & LatLng>(people: P[], cars: Car<P>[], 
       restD.unshift(sum(hop(opts.d, path[i], path[i + 1]), restD[0]));
     }
     for (const m of members) {
+      if (plan.direct.includes(m.id)) { fn.set(m.id, { t: (k) => opts.t(m.id, k), d: (k) => opts.d(m.id, k), car, plan }); continue; }
       const stop = m === car.driver ? -1 : plan.stops.findIndex((s) => s.riders.includes(m.id));
       const node = path[stop + 1], home = homeNode(m);
       const own = hop(opts.t, home, node);

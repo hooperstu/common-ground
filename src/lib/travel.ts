@@ -2,7 +2,7 @@ import { CONFIG } from '../config'
 import type { LatLng } from './fairness'
 import { fetchJson, makeQueue } from './net'
 
-export type TravelMode = 'drive' | 'fly'
+export type TravelMode = 'drive' | 'transit' | 'fly'
 /** One stage of a person's journey, for the breakdown in their result. */
 export type JourneyPart = { mode: TravelMode; seconds: number; metres: number; from?: string; to?: string; label?: string }
 /** `table[i][j]` is origin i to destination j. Null when there is no way there. */
