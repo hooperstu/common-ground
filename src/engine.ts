@@ -13,6 +13,7 @@ import * as F from './lib/fairness'
 import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
+import { burdenOf, choose, crossingCost, fuelCost, type Choice, type Goal, type Ways } from './lib/options'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, type JourneyPart, type TravelMode } from './lib/travel'
 
@@ -30,9 +31,6 @@ export type Person = F.LatLng & {
   /** 'any' is worked out from the goal; 'drive' never flies; 'fly' and 'transit' (public transport) are used even when driving is quicker. */
   travel: TravelChoice
 }
-
-/** What each journey is chosen for, when a person's travel is 'any'. */
-export type Goal = 'fastest' | 'cheapest' | 'economic'
 
 export type TravelChoice = 'any' | 'drive' | 'transit' | 'fly'
 
@@ -93,6 +91,8 @@ export type Snapshot = {
 }
 
 type Cand = F.Candidate & { fine: boolean; valid?: boolean; snapped?: [number, number] | null }
+/** One person's journey to any spot, priced. */
+type Trip = { seconds: number; metres: number | null; cost: number; choice?: Choice }
 type LegPlan = Omit<Leg, 'coords' | 'exact' | 'colours'> & { points: F.LatLng[]; main: boolean }
 
 const tkey = (origin: F.OriginId, cand: string) => `${origin}|${cand}`
@@ -123,6 +123,8 @@ export class Engine {
   /** Neutral meet points used to choose the venue. */
   private venuePickups = new Map<number, F.Pickup>()
   private journeys = new Map<number, F.Journey<Person>>()
+  /** Each person's journey to a spot, for the goal. */
+  private trip: (id: number, key: string) => Trip | null = () => null
   private syncGen = 0
   private routeGen = 0
 
@@ -449,8 +451,12 @@ export class Engine {
     if (needRows && pickupsChanged) this.scheduleSync()
     const lookups = { t, d, pp: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.t, ppd: (a: number, b: number) => this.homes.get(`${a}>${b}`)?.d }
     this.journeys = F.journeys(this.people, this.cars, { ...lookups, pickups: this.pickups })
-    const venue = F.journeys(this.people, this.cars, { ...lookups, pickups: this.venuePickups })
-    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => venue.get(id)?.t(key), this.alpha)
+    this.trip = this.trips(this.journeys)
+    const venueTrip = this.trips(F.journeys(this.people, this.cars, { ...lookups, pickups: this.venuePickups }))
+    const scored = F.scoreCandidates(F.venueWeights(this.people, this.cars), cands, (id, key) => {
+      const trip = venueTrip(id, key)
+      return trip && burdenOf(this.goal, trip.seconds, trip.cost)
+    }, this.alpha)
     if (!scored.length) {
       if (all.length && gridReady && !needRows && !this.waitingForHomes()) this.status = { kind: 'error', message: 'No route found for everyone.' }
       this.best = null
@@ -467,6 +473,40 @@ export class Engine {
       this.scheduleRefine()
       this.schedulePlace()
     }
+  }
+
+  /** Prices everyone's journeys. People travelling alone get the best mix for the goal, unless they chose how to travel. */
+  private trips(journeys: Map<number, F.Journey<Person>>) {
+    const solo = new Map<string, Choice | null>()
+    const byId = new Map(this.people.map((p) => [p.id, p]))
+    return (id: number, key: string): Trip | null => {
+      const j = journeys.get(id), person = byId.get(id), cand = this.candidates.get(key)
+      if (!j || !person || !cand) return null
+      if (j.car) {
+        const seconds = j.t(key), shared = journeys.get(j.car.driver.id)?.d(key), aboard = j.car.passengers.length + 1
+        if (seconds == null) return null
+        // The car's fuel is split between everyone in it; the drive to a meet point is each person's own.
+        const own = j.pickup ? this.dists.get(tkey(id, j.pickup.key)) ?? 0 : 0
+        const toMeet = j.pickup ? this.dists.get(tkey(j.car.driver.id, j.pickup.key)) ?? 0 : 0
+        const crossing = crossingCost(j.car.driver, cand) / aboard
+        return { seconds, metres: j.d(key) ?? null, cost: fuelCost(own) + fuelCost((shared ?? 0) - toMeet, aboard) + crossing }
+      }
+      const k = tkey(id, key)
+      let choice = solo.get(k)
+      if (choice === undefined) {
+        const ways = this.ways(person, key), crossing = crossingCost(person, cand)
+        // Where their own choice can't get them there, the goal decides.
+        choice = choose(ways, this.goal, person.travel, crossing) ?? choose(ways, this.goal, 'any', crossing)
+        solo.set(k, choice)
+      }
+      return choice && { seconds: choice.seconds, metres: choice.metres, cost: choice.cost, choice }
+    }
+  }
+
+  /** Every way someone travelling alone could reach a spot. */
+  private ways(person: Person, key: string): Ways {
+    const seconds = this.times.get(tkey(person.id, key)), metres = this.dists.get(tkey(person.id, key))
+    return { drive: seconds == null ? null : { seconds, metres: metres ?? 0 }, transit: null, flights: [] }
   }
 
   private waitingForHomes() {
@@ -547,13 +587,14 @@ export class Engine {
     const people: PersonResult[] = []
     for (const person of this.people) {
       const j = this.journeys.get(person.id)
-      const seconds = j?.t(key)
+      const trip = this.trip(person.id, key)
       // Someone's times are still on their way: no result to show yet.
-      if (!j || seconds == null) return null
+      if (!j || !trip) return null
       const main = plan.find((l) => l.main && l.people.includes(person.id))
       const route = main && this.routes.get(legKey(main.points))
       people.push({
-        person, seconds, metres: j.d(key) ?? null, via: route?.via ?? '', exact: !!route,
+        person, seconds: trip.seconds, metres: trip.metres, cost: trip.cost,
+        parts: trip.choice && trip.choice.mode !== 'drive' ? trip.choice.parts : undefined, via: route?.via ?? '', exact: !!route,
         car: j.car && {
           driving: j.car.driver.id === person.id,
           with: [j.car.driver, ...j.car.passengers].filter((m) => m.id !== person.id).map((m) => m.name),
