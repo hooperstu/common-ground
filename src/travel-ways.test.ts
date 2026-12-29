@@ -59,15 +59,66 @@ test('a group close together never flies, and says when that was asked for', asy
   expect(of('Ann').unmet).toBe('fly')
 }, 15000)
 
-test('people sharing a car drive, however far apart the group is', async () => {
-  const { engine } = await meet([['Ann', 51.5, -0.13], ['Bo', 51.6, -0.2], ['Cy', 40.42, -3.7]])
-  const [ann, bo] = engine.getSnapshot().people
-  engine.setRide(bo.id, ann.id)
+/** Several people with one car between them, the first driving, and one person far away. */
+async function carAnd(far: [string, number, number], w: number, setUp?: (engine: InstanceType<typeof Engine>, ids: number[]) => void) {
+  const engine = new Engine()
+  const car: [string, number, number][] = [['Dee', 51.05, -3.83], ['Ed', 51.02, -3.1], ['Flo', 50.92, -1.39]]
+  for (const [name, lat, lng] of [...car, far]) engine.addPerson(name, { label: name, lat, lng })
+  const ids = engine.getSnapshot().people.map((p) => p.id)
+  for (const id of ids.slice(1, 3)) { engine.setRide(id, ids[0]); engine.setCarMode(id, 'meet') }
+  engine.setWeight(ids[3], w)
+  setUp?.(engine, ids)
   await new Promise((r) => setTimeout(r, 1500))
-  await vi.waitFor(() => expect(engine.getSnapshot().status.kind).toBe('idle'), { timeout: 8000 })
-  const r = engine.getSnapshot().result!
-  expect(r.legs.filter((l) => l.people.includes(ann.id) || l.people.includes(bo.id)).every((l) => l.mode === 'drive')).toBe(true)
-}, 20000)
+  await vi.waitFor(() => { expect(engine.getSnapshot().status.kind).toBe('idle'); expect(engine.getSnapshot().result).not.toBeNull() }, { timeout: 20000 })
+  const result = engine.getSnapshot().result!
+  return { result, ids, of: (name: string) => result.people.find((p) => p.person.name === name)! }
+}
+const palma: [string, number, number] = ['Pat', 39.57, 2.65]
+
+test('a car group is not dragged across the country for one person flying in', async () => {
+  const { result, of } = await carAnd(palma, 0)
+  expect(modes(of('Pat'))).toContain('fly')
+  expect(of('Dee').car!.driving).toBe(true)
+  expect(modes(of('Dee'))).toEqual([])
+  for (const name of ['Dee', 'Ed', 'Flo']) expect(of(name).seconds).toBeLessThan(3.5 * 3600)
+  expect(result.point.lng).toBeLessThan(-1)
+}, 30000)
+
+test('someone set to travel much less brings a car group abroad, sharing the way to the airport', async () => {
+  const { result, ids, of } = await carAnd(palma, -100)
+  expect(distanceKm(result.point, { lat: 39.57, lng: 2.65 })).toBeLessThan(100)
+  for (const name of ['Dee', 'Ed', 'Flo']) expect(modes(of(name))).toContain('fly')
+  // Ed is on Dee's way to the airport.
+  expect(of('Dee').parts![0].label).toMatch(/^Shared car to/)
+  expect(of('Dee').car!.with).toContain('Ed')
+  expect(result.legs.some((l) => l.mode === 'drive' && l.people.includes(ids[0]) && l.people.includes(ids[1]))).toBe(true)
+  expect(result.legs.some((l) => l.mode === 'fly' && l.people.includes(ids[0]) && l.people.includes(ids[1]))).toBe(true)
+}, 30000)
+
+test('people who fly in together split one hire car', async () => {
+  // Deep in Spain, a long way from any airport, and trains are down: the only way on is to hire a car.
+  trains.down = true
+  const { of } = await carAnd(['Pat', 38.99, -3.93], -100)
+  trains.down = false
+  const last = of('Dee').parts!.at(-1)!
+  expect(last.hire).toBe(true)
+  expect(last.label).toMatch(/^Hire car shared by [23]$/)
+  expect(last.cost!).toBeLessThan(20)
+  expect(of('Dee').cost!).toBeCloseTo(of('Dee').parts!.reduce((n, p) => n + p.cost!, 0))
+  expect(of('Dee').seconds).toBeCloseTo(of('Dee').parts!.reduce((n, p) => n + p.seconds, 0))
+}, 30000)
+
+test('someone collected from home always goes with their driver', async () => {
+  const { of } = await carAnd(palma, -100, (engine, ids) => engine.setCarMode(ids[2], 'home'))
+  expect(of('Flo').leftCar).toBe(false)
+  expect(of('Flo').parts![0].label).toMatch(/^Shared car to/)
+}, 30000)
+
+test('a driver set to drive keeps the car on the road', async () => {
+  const { result } = await carAnd(palma, -100, (engine, ids) => engine.setTravel(ids[0], 'drive'))
+  expect(result.people.filter((p) => p.car).length).toBe(3)
+  expect(result.people.filter((p) => p.car).every((p) => !modes(p).includes('fly'))).toBe(true)
+}, 30000)
 
 test('when public transport times are down, people are told and still get a result', async () => {
   trains.down = true
