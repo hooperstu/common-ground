@@ -5,7 +5,7 @@ import { MeetingMap } from './components/MeetingMap'
 import { MeetingPoint } from './components/MeetingPoint'
 import { People } from './components/People'
 import { engine } from './engine'
-import { AppBar, AppShell, IconButton, LogoMark, Panel, Slider, useTheme } from './vendor/noodle'
+import { AppBar, AppShell, IconButton, LogoMark, Panel, SegmentedControl, Slider, useTheme } from './vendor/noodle'
 
 /** Three roads to one place, on the mark's 24-unit grid. */
 const GLYPH = 'M12 6v6M6.8 17.2L12 12M17.2 17.2L12 12'
@@ -33,6 +33,12 @@ export function App() {
           <div className="flex shrink-0 flex-col gap-3 p-3 lg:w-100 lg:overflow-y-auto lg:border-r lg:border-line">
             <AddPeople full={engine.full} />
             <People people={state.people} selected={state.selected} />
+            <Panel fit padded title="Find the route that is">
+              <SegmentedControl
+                label="Find the route that is" value={state.goal} onValueChange={(g) => engine.setGoal(g)}
+                options={[{ value: 'fastest', label: 'Fastest' }, { value: 'cheapest', label: 'Cheapest' }, { value: 'economic', label: 'Most economic' }]}
+              />
+            </Panel>
             <Panel fit padded title="Fairness">
               <Slider
                 label="Fairness" hideLabel showValue={false} value={Math.round(state.alpha * 100)}

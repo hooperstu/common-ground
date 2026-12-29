@@ -8,6 +8,7 @@ const old = { a: 60, p: [['Ann', 'SW1A 1AA, Westminster', 51.501, -0.1416, 0, -1
 test('links from the first version still open', () => {
   const saved = readSaved(fromHash(`#d=${encode(JSON.stringify(old))}`), 30)!
   expect(saved.alpha).toBe(0.6)
+  expect(saved.goal).toBe('fastest')
   expect(saved.people).toEqual([
     { name: 'Ann', label: 'SW1A 1AA, Westminster', lat: 51.501, lng: -0.1416, w: 0, carMode: 'meet', travel: 'any', ride: null },
     { name: 'Zoë', label: 'Leeds', lat: 53.8, lng: -1.55, w: -40, carMode: 'home', travel: 'any', ride: 0 },
