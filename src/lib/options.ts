@@ -1,13 +1,15 @@
 /**
- * Chooses how one person travels: the fastest, cheapest or most economic mix of driving, public transport,
- * flights and hire cars. No page or network code.
+ * Chooses how one person travels: the mix of driving, public transport, flights and hire cars that is best for
+ * time, distance, economy (the lowest cost) or the environment. No page or network code.
  *
- * Costs are estimates in pounds for one person going one way, on a return trip with one night away.
+ * Costs are estimates in pounds for one person going one way, on a return trip with one night away. Emissions are
+ * kilograms of CO2e, also one way.
  */
 import type { LatLng } from './fairness'
 import type { JourneyPart, TravelMode } from './travel'
 
-export type Goal = 'fastest' | 'cheapest' | 'economic'
+export type Goal = 'time' | 'distance' | 'economy' | 'environment'
+export const GOALS: Goal[] = ['time', 'distance', 'economy', 'environment']
 export type Stage = { seconds: number; metres: number }
 /** Both ways of covering one stretch of ground. Null when there is no such way. */
 export type Ground = { drive: Stage | null; transit: Stage | null }
@@ -31,7 +33,8 @@ export type Choice = {
   seconds: number
   metres: number
   cost: number
-  /** What the goal minimises: time, money or both, in seconds. */
+  carbon: number
+  /** What the goal minimises, in seconds. */
   burden: number
   parts: JourneyPart[]
 }
@@ -57,28 +60,54 @@ export const PRICES = {
 }
 /** Assumed: from the arrivals door to driving away. */
 export const HIRE_COLLECTION_SECONDS = 30 * 60
-/** What an hour is worth when weighing time against money. The DfT's study gave £16 for trips of 20 to 100 miles in 2014, about £22 now. */
-export const POUNDS_PER_HOUR = 20
 
-/** How much time and money count towards each goal. "Most economic" is the best balance of the two. */
-const WEIGHTS: Record<Goal, { time: number; money: number }> = {
-  fastest: { time: 1, money: 0 },
-  // A little time, so nobody spends hours to save pennies.
-  cheapest: { time: 0.05, money: 1 },
-  economic: { time: 1, money: 1 },
+/**
+ * Kilograms of CO2e. From the UK government's 2025 conversion factors: an average petrol car, National Rail and
+ * coaches (about 0.03 each), and flights with their effect high in the air. Flights are fitted to its domestic and
+ * short-haul averages (0.229 and 0.126 per km), since take-off weighs heaviest on short ones.
+ */
+export const CARBON = { carPerKm: 0.163, transitPerKm: 0.035, flightBase: 70, flightPerKm: 0.075, carFerry: 6 }
+
+/** What a journey takes. `metres` counts air miles in full. */
+export type Toll = { seconds: number; metres: number; cost: number; carbon: number }
+
+/** An ordinary hour on the road: 80 km, £20 or 13 kg. It turns every measure into seconds, so that all goals can use one scale. */
+const HOUR_OF = { metres: 80_000, cost: 20, carbon: 13 }
+/** Outside the time goal, an hour still counts for a little, so nobody spends hours to save pennies. */
+const TIME_SHARE: Record<Goal, number> = { time: 1, distance: 0.25, economy: 0.05, environment: 0.05 }
+
+const goalOnly = (goal: Goal, t: Toll) =>
+  goal === 'time' ? 0 : 3600 * (goal === 'distance' ? t.metres / HOUR_OF.metres : goal === 'economy' ? t.cost / HOUR_OF.cost : t.carbon / HOUR_OF.carbon)
+
+/** What a journey asks of one person, measured by the goal, in seconds. */
+export const burdenOf = (goal: Goal, t: Toll) => TIME_SHARE[goal] * t.seconds + goalOnly(goal, t)
+
+/** Driving an extra car counts for a fifth of its time, so a lift is worth a few minutes even when time is the goal. */
+const CAR_SAVED = 0.2
+
+/** `carMetres` is how far they ride in cars; `driven` is their share of driving those cars. */
+export type Shared = Toll & { carMetres: number; driven: Stage }
+
+/**
+ * What one person's part in a plan asks of the group. Driving counts once per car, shared between those in it, so
+ * lifts pay off. `weight` is how much their own time counts.
+ */
+export function groupBurden(goal: Goal, t: Shared, weight = 1): number {
+  const own = weight * TIME_SHARE[goal] * t.seconds
+  return own + (goal === 'time' ? CAR_SAVED * t.driven.seconds : goalOnly(goal, { ...t, metres: t.metres - t.carMetres + t.driven.metres }))
 }
-
-export const burdenOf = (goal: Goal, seconds: number, cost: number) =>
-  WEIGHTS[goal].time * seconds + WEIGHTS[goal].money * cost * (3600 / POUNDS_PER_HOUR)
 
 /** Fuel for a drive, shared between everyone in the car. */
 export const fuelCost = (metres: number, aboard = 1) => ((metres / 1000) * PRICES.fuelPerKm) / aboard
+
+export const driveCarbon = (metres: number, aboard = 1) => ((metres / 1000) * CARBON.carPerKm) / aboard
 
 export function transitCost(metres: number) {
   const km = metres / 1000
   return Math.min(km, 100) * PRICES.transitPerKm + Math.max(0, km - 100) * PRICES.transitPerKmBeyond100
 }
 
+const flightCarbon = (f: Flight) => CARBON.flightBase * (f.changes + 1) + (f.fly.metres / 1000) * CARBON.flightPerKm
 const flightCost = (f: Flight) => PRICES.flightBase + (f.fly.metres / 1000) * PRICES.flightPerKm + f.changes * PRICES.perFlightChange
 
 type Island = 'britain' | 'ireland' | 'mainland'
@@ -98,36 +127,40 @@ export function crossingCost(a: LatLng, b: LatLng): number {
   return from !== 'britain' && to !== 'britain' ? 2 * PRICES.carFerry : PRICES.carFerry
 }
 
-type Priced = Stage & { cost: number; part: JourneyPart }
+/** How many car crossings a fare from crossingCost pays for. */
+const crossingCarbon = (fare: number) => (fare / PRICES.carFerry) * CARBON.carFerry
+export { crossingCarbon }
 
-function priced(mode: TravelMode, stage: Stage | null, cost: number, extra: Partial<JourneyPart> = {}): Priced | null {
-  return stage && { seconds: stage.seconds, metres: stage.metres, cost, part: { mode, seconds: stage.seconds, metres: stage.metres, cost, ...extra } }
+type Priced = Toll & { part: JourneyPart }
+
+function priced(mode: TravelMode, stage: Stage | null, cost: number, carbon: number, extra: Partial<JourneyPart> = {}): Priced | null {
+  return stage && { seconds: stage.seconds, metres: stage.metres, cost, carbon, part: { mode, seconds: stage.seconds, metres: stage.metres, cost, carbon, ...extra } }
 }
 
 /** The best way for one person to reach one spot. Null when their way of travelling can't get them there. `crossing` is from crossingCost. */
 export function choose(ways: Ways, goal: Goal, travel: 'any' | TravelMode, crossing = 0): Choice | null {
-  const burden = (p: { seconds: number; cost: number }) => burdenOf(goal, p.seconds, p.cost)
+  const burden = (p: Toll) => burdenOf(goal, p)
   const better = (a: Priced | null, b: Priced | null) => (a && b ? (burden(b) < burden(a) ? b : a) : a ?? b)
-  const onTransit = (s: Stage | null) => s && priced('transit', s, transitCost(s.metres))
+  const onTransit = (s: Stage | null) => s && priced('transit', s, transitCost(s.metres), (s.metres / 1000) * CARBON.transitPerKm)
 
   let best: Choice | null = null
   const offer = (mode: TravelMode, stages: (Priced | null)[]) => {
     if ((travel !== 'any' && travel !== mode) || stages.some((s) => !s)) return
-    const total = (stages as Priced[]).reduce((a, s) => ({ seconds: a.seconds + s.seconds, metres: a.metres + s.metres, cost: a.cost + s.cost }), { seconds: 0, metres: 0, cost: 0 })
+    const total = (stages as Priced[]).reduce((a, s) => ({ seconds: a.seconds + s.seconds, metres: a.metres + s.metres, cost: a.cost + s.cost, carbon: a.carbon + s.carbon }), { seconds: 0, metres: 0, cost: 0, carbon: 0 })
     const b = burden(total)
     if (!best || b < best.burden) best = { mode, ...total, burden: b, parts: (stages as Priced[]).filter((s) => s.seconds).map((s) => s.part) }
   }
 
-  offer('drive', [ways.drive && priced('drive', ways.drive, fuelCost(ways.drive.metres) + crossing)])
+  offer('drive', [ways.drive && priced('drive', ways.drive, fuelCost(ways.drive.metres) + crossing, driveCarbon(ways.drive.metres) + crossingCarbon(crossing))])
   offer('transit', [onTransit(ways.transit)])
   if (travel === 'any' || travel === 'fly') {
     for (const f of ways.flights) {
       const own = f.toAirport.drive
       const hired = f.fromAirport.drive && { ...f.fromAirport.drive, seconds: f.fromAirport.drive.seconds + HIRE_COLLECTION_SECONDS }
       offer('fly', [
-        better(own && priced('drive', own, fuelCost(own.metres) + PRICES.airportParkingEachWay), onTransit(f.toAirport.transit)),
-        priced('fly', f.fly, flightCost(f), { from: f.from, to: f.to, label: f.label }),
-        better(hired && priced('drive', hired, fuelCost(hired.metres) + PRICES.hireEachWay, { hire: true }), onTransit(f.fromAirport.transit)),
+        better(own && priced('drive', own, fuelCost(own.metres) + PRICES.airportParkingEachWay, driveCarbon(own.metres)), onTransit(f.toAirport.transit)),
+        priced('fly', f.fly, flightCost(f), flightCarbon(f), { from: f.from, to: f.to, label: f.label }),
+        better(hired && priced('drive', hired, fuelCost(hired.metres) + PRICES.hireEachWay, driveCarbon(hired.metres), { hire: true }), onTransit(f.fromAirport.transit)),
       ])
     }
   }

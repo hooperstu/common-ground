@@ -1,25 +1,28 @@
 import type { CarMode } from './fairness'
 
-/** One person in a saved list or share link: name, label, lat, lng, slider, driver's index or -1, 'm' or 'h', then 'a' (automatic), 'd' (drive), 't' (public transport) or 'f' (fly). */
-type Row = [name: string, label: string, lat: number, lng: number, w: number, ride: number, mode: 'm' | 'h', travel?: 'a' | 'd' | 't' | 'f']
+/** One person in a saved list or share link: name, label, lat, lng, slider, driver's index or -1 for automatic or OWN_WAY, 'a' (automatic), 'm' or 'h', then 'a' (automatic), 'd' (drive), 't' (public transport) or 'f' (fly). */
+type Row = [name: string, label: string, lat: number, lng: number, w: number, ride: number, mode: 'a' | 'm' | 'h', travel?: 'a' | 'd' | 't' | 'f']
 /** The format first shared as #d= links. Links people already have must keep opening, so only ever add to it. */
 export type Saved = {
-  /** From 2, the 'm' or 'h' in a row is how that person joins their driver. Before, it was how a driver collected everyone. */
-  v: 2
+  /** From 2, the 'm' or 'h' in a row is how that person joins their driver. Before, it was how a driver collected everyone. From 3, a row can leave both to the plan. */
+  v: 3
   /** The group's fairness slider, in links from before it was removed. */
   a?: number
-  g?: 'f' | 'c' | 'e'
+  /** 'f' and 'c' were the goals fastest and cheapest. 'e' was the best balance of time and cost, now gone. */
+  g?: 'f' | 'd' | 'c' | 'e' | 'n'
   p: Row[]
 }
-export type SavedPerson = { name: string; label: string; lat: number; lng: number; w: number; carMode: CarMode; travel: 'any' | 'drive' | 'transit' | 'fly'; ride: number | null }
+export type SavedPerson = { name: string; label: string; lat: number; lng: number; w: number; carMode: CarMode | 'auto'; travel: 'any' | 'drive' | 'transit' | 'fly'; ride: number | null | 'auto' }
 
-export const GOAL_CODE = { fastest: 'f', cheapest: 'c', economic: 'e' } as const
+export const GOAL_CODE = { time: 'f', distance: 'd', economy: 'c', environment: 'n' } as const
+/** In place of a driver's index: this person shares with nobody. */
+export const OWN_WAY = -2
 export const TRAVEL_CODE = { any: 'a', drive: 'd', transit: 't', fly: 'f' } as const
 
 const STORE_KEY = 'common-ground:v1'
 
 /** `ride` is the driver's index in the list. Bad rows are dropped, and a passenger can't also be a driver. */
-export function readSaved(data: any, max: number): { goal: 'fastest' | 'cheapest' | 'economic'; people: SavedPerson[] } | null {
+export function readSaved(data: any, max: number): { goal: 'time' | 'distance' | 'economy' | 'environment'; people: SavedPerson[] } | null {
   if (!data || !Array.isArray(data.p)) return null
   const rows: any[] = data.p.slice(0, max).map((r: unknown) => (Array.isArray(r) ? r : []))
   const ok = rows.map((r) => Number.isFinite(r[2]) && Number.isFinite(r[3]))
@@ -28,18 +31,20 @@ export function readSaved(data: any, max: number): { goal: 'fastest' | 'cheapest
   const people = rows.filter((_, i) => ok[i]).map(([name, label, lat, lng, w, ride, mode, travel]): SavedPerson => ({
     name: String(name || 'Person'), label: String(label || ''), lat, lng,
     w: Math.max(-100, Math.min(100, Number(w) || 0)),
-    carMode: mode === 'm' ? 'meet' : 'home',
+    carMode: mode === 'm' ? 'meet' : mode === 'h' ? 'home' : 'auto',
     travel: travel === 'd' ? 'drive' : travel === 't' ? 'transit' : travel === 'f' ? 'fly' : 'any',
-    ride: place.get(ride) ?? null,
+    ride: ride === OWN_WAY ? null : place.get(ride) ?? 'auto',
   }))
   // Older lists kept the choice on the driver: hand it to each of their passengers.
   if (!(Number(data.v) >= 2)) {
     const modes = people.map((p) => p.carMode)
-    for (const p of people) p.carMode = p.ride == null ? 'home' : modes[p.ride]
+    for (const p of people) if (typeof p.ride === 'number') p.carMode = modes[p.ride]
   }
+  // Before the plans chose for people, everyone had a setting for being collected, used or not.
+  if (!(Number(data.v) >= 3)) for (const p of people) if (typeof p.ride !== 'number') p.carMode = 'auto'
   const asked = people.map((p) => p.ride)
-  people.forEach((p, i) => { if (p.ride === i || (p.ride != null && asked[p.ride] != null && asked[p.ride] !== p.ride)) p.ride = null })
-  return { goal: data.g === 'c' ? 'cheapest' : data.g === 'e' ? 'economic' : 'fastest', people }
+  people.forEach((p, i) => { if (typeof p.ride === 'number' && (p.ride === i || (typeof asked[p.ride] === 'number' && asked[p.ride] !== p.ride))) p.ride = 'auto' })
+  return { goal: data.g === 'd' ? 'distance' : data.g === 'c' || data.g === 'e' ? 'economy' : data.g === 'n' ? 'environment' : 'time', people }
 }
 
 export const encode = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
