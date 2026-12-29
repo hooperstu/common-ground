@@ -127,7 +127,7 @@ export function MeetingMap({ state }: { state: Snapshot }) {
       ...(result?.meetPoints ?? []).map((m) => ({
         key: `pickup ${m.id}`, lat: m.lat, lng: m.lng,
         create: (el: HTMLElement) => { el.className = `${PIN} size-6 border-3 bg-surface-3 text-fg`; el.innerHTML = CAR },
-        update: (el: HTMLElement) => { el.style.borderColor = m.driver.color; el.title = `${m.driver.name} collects ${m.people.map((p) => p.name).join(', ')}` },
+        update: (el: HTMLElement) => { el.style.borderColor = m.driver.color; el.title = `${m.stops > 1 ? `Stop ${m.stop} of ${m.stops}: ` : ''}${m.driver.name} collects ${m.people.map((p) => p.name).join(', ')}` },
       })),
       ...(result ? [{
         key: 'meeting point', ...result.point,

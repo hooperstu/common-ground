@@ -71,3 +71,22 @@ test('a shared car splits its fuel', async () => {
   expect(by(ann.id).cost).toBeCloseTo(by(cy.id).cost!)
   expect(by(ann.id).cost).toBeCloseTo(((by(ann.id).metres! / 1000) * 0.097) / 2)
 })
+
+test('a car with several stops costs the group its fuel once', async () => {
+  const engine = new Engine()
+  engine.addPerson('Dee', { label: 'Exeter', lat: 50.72, lng: -3.53 })
+  engine.addPerson('Ed', { label: 'Taunton', lat: 51.02, lng: -3.1 })
+  engine.addPerson('Flo', { label: 'Bristol', lat: 51.45, lng: -2.59 })
+  engine.addPerson('Gus', { label: 'Carlisle', lat: 54.89, lng: -2.93 })
+  const [dee, ed, flo, gus] = engine.getSnapshot().people
+  for (const p of [ed, flo]) { engine.setRide(p.id, dee.id); engine.setCarMode(p.id, 'home') }
+  await new Promise((r) => setTimeout(r, 600))
+  const result = await settled(engine)
+  const by = (id: number) => result.people.find((p) => p.person.id === id)!
+  expect(by(dee.id).car!.stops).toBe(2)
+  // The later they join, the less they pay.
+  expect(by(flo.id).cost!).toBeLessThan(by(ed.id).cost!)
+  const car = by(dee.id).cost! + by(ed.id).cost! + by(flo.id).cost!
+  expect(car).toBeCloseTo((by(dee.id).metres! / 1000) * 0.097)
+  expect(by(gus.id).car).toBeNull()
+})

@@ -29,14 +29,19 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 
 ## Lift sharing
 
-Each person can ride with someone else instead of driving. The driver chooses how they share:
+Each person can ride with someone else instead of driving. The choice is made on the person being
+collected, so one driver can have any number of passengers, and each says how they join:
 
-- **Home pickup:** the driver collects passengers from their homes (nearest first), then drives on.
-- **Meet point:** everyone in the car drives to a meet point the app picks (short for all of them and on the
-  way to the likely venue), then they continue together.
+- **From home:** the driver collects them from their door.
+- **On the way:** they drive to a stop the app picks on the car's way, then ride from there.
+
+A car can make several stops. Each one is placed where it adds least to the passenger's own drive and to
+the car's trip, and never far back along a passenger's own way to the venue. Stops within ten minutes'
+drive of each other become one. If the only sensible stop is at or beside the venue, that passenger
+drives straight there.
 
 Shared journeys count in full for everyone in the car, so the fairest venue accounts for detours and
-pickups, and still updates live as the sliders move.
+stops, and still updates live as the sliders move.
 
 The list is saved in your browser, and **Share link** copies a URL containing the whole list.
 
