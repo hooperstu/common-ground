@@ -1,10 +1,11 @@
 # Common Ground
 
-Find the fairest place for a group of up to 30 people anywhere in Europe to meet, by car, public transport or plane.
+Find where a group of up to 30 people anywhere in Europe should meet, and how everyone gets there.
 
-Add people by postcode or address, set how much each person should travel, and the map shows the
-fairest meeting point, a zone of almost-as-good spots around it, every person's route in its own
-colour and a summary of each journey. Everything updates live as you move the sliders.
+Add people by postcode or address. Common Ground works out four complete plans, for **time**, **distance**, **economy**
+(the lowest cost) and the **environment**. Each has its own meeting point, who shares a car, who is collected from home or
+on the way, and how each person travels. Pick one to see every route on the map. Switch on **Advanced** to set
+any of those choices for one person, and the plans work round it.
 
 It is a static site with no running costs, hosted on GitHub Pages and built with React and the
 [Noodle](https://github.com/hooperstu/Noodle) design system.
@@ -16,22 +17,36 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 2. **Drive-time grid.** The app lays a grid of candidate spots over everyone's area and fetches the
    drive time from every person to every spot from the public [OSRM](https://project-osrm.org)
    server, in a handful of table requests. Spots far from any road (sea, moorland) are dropped.
-3. **Fairness score (runs in the browser).** What a journey asks of someone is half its time and half its distance,
-   with a mile by air counted as a tenth of a mile by road (`effort` in `src/lib/fairness.ts`). It is multiplied by
-   their weight: sliding towards *travel less* makes it count up to 4× as much; *travel more* down to ¼. A spot's score
-   is the root mean square across the group, and the lowest wins. Harder journeys count for more, which keeps things
-   even, but every journey counts, so nobody is sent further just to match the longest one. Because this uses cached
-   times, moving any slider updates the result instantly with no network calls.
-4. **Sharpening.** Once things settle, a finer grid is fetched around the winner.
-5. **Fair zone.** Every spot scoring within about 4% (or 3 minutes) of the best is fitted with an
+3. **Four plans (run in the browser).** For each goal, everyone gets their best journey to every spot, and the best few
+   spots are planned in full, lifts included. See The four plans. Because this uses cached times, moving any slider
+   updates the result with no network calls.
+4. **Sharpening.** Once things settle, a finer grid is fetched around each winner.
+5. **Zone.** Every spot scoring within about 4% (or 3 minutes) of the best is fitted with an
    ellipse, drawn as a circle or oval depending on how the good spots spread.
 6. **Routes.** Real road routes to the meeting point are fetched in the background, cached, and drawn
    in each person's colour. Until a route arrives a dotted line is shown.
 
+## The four plans
+
+| Plan | What a journey is measured by | Which spot wins |
+|---|---|---|
+| Time | Its time | The most even: three quarters the hardest journey, one quarter the average |
+| Distance | Its miles, by air and road alike | The most even, in the same way |
+| Economy | Its cost, shared between everyone in a car | The lowest total for the group |
+| Environment | Its CO₂, shared between everyone in a car | The lowest total for the group |
+
+Outside the time plan, an hour still counts for a little, so nobody spends hours to save pennies (`TIME_SHARE` in
+`src/lib/options.ts`). Each person's *travel* slider makes their journey count up to 4× as much (*much less*) or down to ¼
+(*much more*). Every goal checks the plans made for the others too, so none is beaten on its own measure.
+
+Prices are in `PRICES` and emissions in `CARBON`, both in `src/lib/options.ts`. Emissions use the UK government's 2025
+conversion factors: about 0.16 kg of CO₂e per km for a car, however full, 0.035 for each person on public transport, and
+for flights a fit to its averages of 0.229 (domestic) and 0.126 (short-haul) with their effect high in the air.
+
 ## Driving, public transport and flying
 
-Each person travelling alone can be set to drive, take public transport or fly, or be left on automatic. People
-sharing a car drive, or fly when the meeting point is so far that it suits the car's people better: see Lift sharing.
+Each plan picks a way of travelling for everyone, unless it is set in the advanced view. People sharing a car drive, or
+fly when the meeting point is so far that it suits the car's people better: see Lift sharing.
 
 - **Flights** are considered when any two people are 300 km or more apart. Routes come from Eurostat's yearly
   passenger counts, so two airports are joined only if at least 10,000 people a year fly between them. About 240 of the
@@ -65,11 +80,16 @@ Vehicles of one base are alike: there are no loads, time windows or traffic.
 
 ## Lift sharing
 
-Each person can ride with someone else instead of driving. The choice is made on the person being
-collected, so one driver can have any number of passengers, and each says how they join:
+Plans arrange lifts by themselves (`src/lib/auto.ts`). Starting with everyone on their own, the two cars that gain most from
+joining up are joined, until no lift is worth it to the group. A car holds up to five people, and everyone is taken to have
+one of their own. Passengers join in one of two ways:
 
-- **From home:** the driver collects them from their door.
+- **From home:** the driver collects them from their door, when that adds no more than ten minutes to the trip. The limit
+  grows for someone set to travel less.
 - **On the way:** they drive to a stop the app picks on the car's way, then ride from there.
+
+In the advanced view, either can be set for one person, along with whose car they ride in. The choice is made on the person
+being collected, so one driver can have any number of passengers.
 
 A car can make several stops. Each one is placed where it adds least to the passenger's own drive and to
 the car's trip, and never far back along a passenger's own way to the venue. Stops within ten minutes'
@@ -80,8 +100,8 @@ When the group flies, whoever suits the driver's airport shares the drive there 
 who lands at the same airport shares a hire car. Anyone better off leaving from another airport makes their own way
 there, unless they are collected from home. A driver set to drive before others joined keeps the car on the road.
 
-Shared journeys count in full for everyone in the car, so the fairest venue accounts for detours and
-stops, and still updates live as the sliders move.
+Shared journeys count in full for everyone in the car, so the plans account for
+detours and stops.
 
 The list is saved in your browser, and **Share link** copies a URL containing the whole list.
 
@@ -101,7 +121,7 @@ npm run build    # check, then write the site to dist/
 | Path | What |
 |---|---|
 | `src/engine.ts` | Holds the list, runs the calculation and publishes a snapshot for the screens |
-| `src/lib/` | Plain functions: scoring, address lookup, travel times, saved lists and share links |
+| `src/lib/` | Plain functions: scoring, who shares a car, address lookup, travel times, saved lists and share links |
 | `src/logistics/` | Logistics mode: reading addresses, planning, its state and screens |
 | `src/components/`, `src/modes/`, `src/App.tsx` | The screens and the map, made from Noodle components |
 | `src/config.ts` | The free services used, and their limits |

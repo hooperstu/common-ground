@@ -11,7 +11,7 @@ export type Times = {
 };
 export type Spot = LatLng & { key: string };
 
-/** Public transport gives no distance, so this is the straight line and a fifth. */
+/** Public transport gives no distance, so it is taken to be the road's or, with no road known, the straight line and a fifth. */
 const roughMetres = (a: LatLng, b: LatLng) => distanceKm(a, b) * 1200;
 const HERE: Stage = { seconds: 0, metres: 0 };
 /** Enough for the quickest and the cheapest to differ. */
@@ -20,7 +20,7 @@ const MOST_FLIGHTS = 6;
 export function waysTo(person: LatLng & { id: number }, spot: Spot, leave: Airport[], arrive: Airport[], times: Times): Ways {
   const transit = (origin: OriginId, key: string, a: LatLng, b: LatLng): Stage | null => {
     const seconds = times.transit(origin, key);
-    return seconds == null ? null : { seconds, metres: roughMetres(a, b) };
+    return seconds == null ? null : { seconds, metres: times.drive(origin, key)?.metres || roughMetres(a, b) };
   };
   const flights: (Flight & { total: number })[] = [];
   const quickest = (a: Ground) => Math.min(a.drive?.seconds ?? Infinity, a.transit?.seconds ?? Infinity);

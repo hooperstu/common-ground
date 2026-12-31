@@ -20,7 +20,7 @@ assert.strictEqual(best.cand.key, 'k5', 'equal weights meet in the middle');
 // Person 1 should travel less: the point moves towards them.
 people[0].w = -100;
 best = F.scoreCandidates(people, cands, time)[0];
-assert.strictEqual(best.cand.key, 'k1', 'travel-less person gets a much shorter drive');
+assert.strictEqual(best.cand.key, 'k2', 'travel-less person gets a shorter drive (4x weight -> 2 vs 8)');
 
 // Missing data excludes a candidate.
 const partial = F.scoreCandidates(people, cands, (p, k) => (k === 'k2' ? null : time(p, k)));
@@ -34,12 +34,6 @@ assert.ok(z.polygon.length === 72 && z.rx >= z.ry && z.rx > 0);
 const g = F.coarseGrid([{ lat: 50.1, lng: -5.5 }, { lat: 58.6, lng: -3.0 }, { lat: 52.6, lng: 1.7 }]);
 assert.ok(g.points.length <= 260 && g.points.length > 50, `grid size ${g.points.length}`);
 assert.strictEqual(F.formatDuration(3660), '1 h 1 min');
-})
-
-test('effort balances time and distance, and a mile by air is far less than a mile by road', () => {
-  assert.strictEqual(F.effort(3600, 80000), 3600);
-  assert.strictEqual(F.effort(3600, 160000), 5400);
-  assert.strictEqual(F.effort(3600, 0, 800000), 3600);
 })
 
 test('nobody is sent further just to match the longest journey', () => {
@@ -122,13 +116,9 @@ test('stops very close together become one; stops further apart stay separate', 
   assert.strictEqual(start.plan.stops.length, 2);
 })
 
-test("a passenger's slider shapes their own stop but never moves the venue", () => {
+test("a passenger's slider shapes their own stop", () => {
   const people = [{ id: 1, w: 0, ride: null, carMode: 'home', at: 0 }, { id: 2, w: 100, ride: 1, carMode: 'meet', at: 60, off: 0 }, { id: 3, w: 0, ride: null, carMode: 'home', at: 9 }];
   const cars = F.buildCars(people);
-  assert.deepStrictEqual(F.venueWeights(people, cars).map((x) => x.w), [0, 0, 0]);
-  people[0].w = -50;
-  assert.deepStrictEqual(F.venueWeights(people, cars).map((x) => x.w), [-50, -50, 0]);
-  people[0].w = 0;
   // A lane off the main road: the stop is at its near end or its far end, by the passenger's door.
   const spots = [{ key: 'main', at: 60 }, { key: 'door', at: 60, off: 20 }, { key: 'venue', at: 120 }];
   people[1].off = 0;
@@ -181,4 +171,16 @@ test('a full car is planned quickly enough to follow a slider', () => {
   const ms = performance.now() - from;
   console.log(`full car: ${Math.round(ms)} ms`);
   assert.ok(ms < 1000);
+})
+
+test('the group meets where journeys are even, though a place near most of them would mean less travel in all', () => {
+  const people = [1, 2, 3, 4].map((id) => ({ id, w: 0 }));
+  const effort = (id, key) => (key === 'even' ? 5 : id === 1 ? 10 : 2) * 3600;
+  assert.strictEqual(F.scoreCandidates(people, [{ key: 'near most' }, { key: 'even' }], effort)[0].cand.key, 'even');
+})
+
+test('what a group adds up, such as cost, goes to the lowest total', () => {
+  const people = [1, 2, 3, 4].map((id) => ({ id, w: 0 }));
+  const cost = (id, key) => (key === 'even' ? 5 : id === 1 ? 10 : 2);
+  assert.strictEqual(F.scoreCandidates(people, [{ key: 'even' }, { key: 'near most' }], cost, 0)[0].cand.key, 'near most');
 })
