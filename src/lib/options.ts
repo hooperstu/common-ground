@@ -1,6 +1,6 @@
 /**
  * Chooses how one person travels: the mix of driving, public transport, flights and hire cars that is best for
- * time, distance, economy (the lowest cost) or the environment. No page or network code.
+ * time, distance, a balance of the two, economy (the lowest cost) or the environment. No page or network code.
  *
  * Costs are estimates in pounds for one person going one way, on a return trip with one night away. Emissions are
  * kilograms of CO2e, also one way.
@@ -8,8 +8,10 @@
 import type { LatLng } from './fairness'
 import type { JourneyPart, TravelMode } from './travel'
 
-export type Goal = 'time' | 'distance' | 'economy' | 'environment'
-export const GOALS: Goal[] = ['time', 'distance', 'economy', 'environment']
+export type Goal = 'time' | 'distance' | 'balance' | 'economy' | 'environment'
+export const GOALS: Goal[] = ['time', 'distance', 'balance', 'economy', 'environment']
+/** Judged on the group's total. The others are evened out between people. */
+export const isTotal = (goal: Goal) => goal === 'economy' || goal === 'environment'
 export type Stage = { seconds: number; metres: number }
 /** Both ways of covering one stretch of ground. Null when there is no such way. */
 export type Ground = { drive: Stage | null; transit: Stage | null }
@@ -73,11 +75,19 @@ export type Toll = { seconds: number; metres: number; cost: number; carbon: numb
 
 /** An ordinary hour on the road: 80 km, £20 or 13 kg. It turns every measure into seconds, so that all goals can use one scale. */
 const HOUR_OF = { metres: 80_000, cost: 20, carbon: 13 }
-/** Outside the time goal, an hour still counts for a little, so nobody spends hours to save pennies or a little carbon. */
-const TIME_SHARE: Record<Goal, number> = { time: 1, distance: 0.25, economy: 0.05, environment: 0.15 }
+/** Balance is half time and half distance. In the rest, outside the time goal, an hour still counts for a little, so nobody spends hours to save pennies or a little carbon. */
+const TIME_SHARE: Record<Goal, number> = { time: 1, distance: 0.25, balance: 0.5, economy: 0.05, environment: 0.15 }
 
-const goalOnly = (goal: Goal, t: Toll) =>
-  goal === 'time' ? 0 : 3600 * (goal === 'distance' ? t.metres / HOUR_OF.metres : goal === 'economy' ? t.cost / HOUR_OF.cost : t.carbon / HOUR_OF.carbon)
+/** The goal's own measure, apart from time. */
+function goalOnly(goal: Goal, t: Toll): number {
+  switch (goal) {
+    case 'time': return 0
+    case 'distance': return 3600 * (t.metres / HOUR_OF.metres)
+    case 'balance': return 0.5 * 3600 * (t.metres / HOUR_OF.metres)
+    case 'economy': return 3600 * (t.cost / HOUR_OF.cost)
+    case 'environment': return 3600 * (t.carbon / HOUR_OF.carbon)
+  }
+}
 
 /** What a journey asks of one person, measured by the goal, in seconds. */
 export const burdenOf = (goal: Goal, t: Toll) => TIME_SHARE[goal] * t.seconds + goalOnly(goal, t)
@@ -94,7 +104,7 @@ export type Shared = Toll & { driven: Stage }
  */
 export function groupBurden(goal: Goal, t: Shared, weight = 1): number {
   if (goal === 'time') return weight * t.seconds + CAR_SAVED * t.driven.seconds
-  if (goal === 'distance') return weight * burdenOf(goal, t) + CAR_SAVED * burdenOf(goal, { ...t, ...t.driven })
+  if (!isTotal(goal)) return weight * burdenOf(goal, t) + CAR_SAVED * burdenOf(goal, { ...t, ...t.driven })
   return weight * TIME_SHARE[goal] * t.seconds + goalOnly(goal, t)
 }
 

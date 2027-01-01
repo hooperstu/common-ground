@@ -4,14 +4,14 @@ import { formatDuration, formatMiles } from '../lib/fairness'
 import { GOALS, type Goal } from '../lib/options'
 import { Panel, Text } from '../vendor/noodle'
 
-const NAME: Record<Goal, string> = { time: 'Time', distance: 'Distance', economy: 'Economy', environment: 'Environment' }
+const NAME: Record<Goal, string> = { time: 'Time', distance: 'Distance', balance: 'Time and distance', economy: 'Economy', environment: 'Environment' }
 
-/** What each goal is judged on: the hardest journey for time and distance, the whole group's for cost and emissions. */
-const FIGURES: { goal: Goal; label: string; of: (r: Result) => string }[] = [
-  { goal: 'time', label: 'Longest', of: (r) => formatDuration(r.longest) },
-  { goal: 'distance', label: 'Furthest', of: (r) => formatMiles(r.furthest) },
-  { goal: 'economy', label: 'Cost', of: (r) => `£${Math.round(r.cost)}` },
-  { goal: 'environment', label: 'CO₂', of: (r) => `${Math.round(r.carbon)} kg` },
+/** What the goals are judged on: the hardest journey for time and distance, the whole group's for cost and emissions. */
+const FIGURES: { goals: Goal[]; label: string; of: (r: Result) => string }[] = [
+  { goals: ['time', 'balance'], label: 'Longest', of: (r) => formatDuration(r.longest) },
+  { goals: ['distance', 'balance'], label: 'Furthest', of: (r) => formatMiles(r.furthest) },
+  { goals: ['economy'], label: 'Cost', of: (r) => `£${Math.round(r.cost)}` },
+  { goals: ['environment'], label: 'CO₂', of: (r) => `${Math.round(r.carbon)} kg` },
 ]
 
 /** A complete plan for each goal, side by side. Pressing one shows it on the map and in detail below. */
@@ -35,9 +35,9 @@ export function Plans({ state: { people, plans, goal } }: { state: Snapshot }) {
                 {plan && (
                   <span className="grid w-full grid-cols-4 gap-2">
                     {FIGURES.map((f) => (
-                      <span key={f.goal} className="flex flex-col">
+                      <span key={f.label} className="flex flex-col">
                         <Text kind="caption" tone="muted">{f.label}</Text>
-                        <Text numeric weight={f.goal === g ? 'semibold' : undefined}>{f.of(plan)}</Text>
+                        <Text numeric weight={f.goals.includes(g) ? 'semibold' : undefined}>{f.of(plan)}</Text>
                       </span>
                     ))}
                   </span>

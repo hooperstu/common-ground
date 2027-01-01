@@ -9,12 +9,12 @@ export type Saved = {
   /** The group's fairness slider, in links from before it was removed. */
   a?: number
   /** 'f' and 'c' were the goals fastest and cheapest. 'e' was the best balance of time and cost, now gone. */
-  g?: 'f' | 'd' | 'c' | 'e' | 'n'
+  g?: 'f' | 'd' | 'b' | 'c' | 'e' | 'n'
   p: Row[]
 }
 export type SavedPerson = { name: string; label: string; lat: number; lng: number; w: number; carMode: CarMode | 'auto'; travel: 'any' | 'drive' | 'transit' | 'fly'; ride: number | null | 'auto' }
 
-export const GOAL_CODE = { time: 'f', distance: 'd', economy: 'c', environment: 'n' } as const
+export const GOAL_CODE = { time: 'f', distance: 'd', balance: 'b', economy: 'c', environment: 'n' } as const
 /** In place of a driver's index: this person shares with nobody. */
 export const OWN_WAY = -2
 export const TRAVEL_CODE = { any: 'a', drive: 'd', transit: 't', fly: 'f' } as const
@@ -22,7 +22,7 @@ export const TRAVEL_CODE = { any: 'a', drive: 'd', transit: 't', fly: 'f' } as c
 const STORE_KEY = 'common-ground:v1'
 
 /** `ride` is the driver's index in the list. Bad rows are dropped, and a passenger can't also be a driver. */
-export function readSaved(data: any, max: number): { goal: 'time' | 'distance' | 'economy' | 'environment'; people: SavedPerson[] } | null {
+export function readSaved(data: any, max: number): { goal: 'time' | 'distance' | 'balance' | 'economy' | 'environment'; people: SavedPerson[] } | null {
   if (!data || !Array.isArray(data.p)) return null
   const rows: any[] = data.p.slice(0, max).map((r: unknown) => (Array.isArray(r) ? r : []))
   const ok = rows.map((r) => Number.isFinite(r[2]) && Number.isFinite(r[3]))
@@ -44,7 +44,7 @@ export function readSaved(data: any, max: number): { goal: 'time' | 'distance' |
   if (!(Number(data.v) >= 3)) for (const p of people) if (typeof p.ride !== 'number') p.carMode = 'auto'
   const asked = people.map((p) => p.ride)
   people.forEach((p, i) => { if (typeof p.ride === 'number' && (p.ride === i || (typeof asked[p.ride] === 'number' && asked[p.ride] !== p.ride))) p.ride = 'auto' })
-  return { goal: data.g === 'd' ? 'distance' : data.g === 'c' || data.g === 'e' ? 'economy' : data.g === 'n' ? 'environment' : 'time', people }
+  return { goal: data.g === 'd' ? 'distance' : data.g === 'b' ? 'balance' : data.g === 'c' || data.g === 'e' ? 'economy' : data.g === 'n' ? 'environment' : 'time', people }
 }
 
 export const encode = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')

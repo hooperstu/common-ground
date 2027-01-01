@@ -53,5 +53,5 @@ test('a list says which choices are left to the plans', () => {
 
 test('goals from earlier links open the nearest plan', () => {
   const goal = (g?: string) => readSaved({ v: 2, g, p: [] }, 30)!.goal
-  expect([goal(), goal('f'), goal('c'), goal('e'), goal('d'), goal('n')]).toEqual(['time', 'time', 'economy', 'economy', 'distance', 'environment'])
+  expect([goal(), goal('f'), goal('c'), goal('e'), goal('d'), goal('n'), goal('b')]).toEqual(['time', 'time', 'economy', 'economy', 'distance', 'environment', 'balance'])
 })
