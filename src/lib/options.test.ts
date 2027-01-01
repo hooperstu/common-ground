@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { choose, crossingCost, driveCarbon, fuelCost, GOALS, groupBurden, HIRE_COLLECTION_SECONDS, PRICES, type Flight, type Goal, type Ways } from './options'
+import { burdenOf, choose, crossingCost, driveCarbon, fuelCost, GOALS, groupBurden, HIRE_COLLECTION_SECONDS, PRICES, type Choice, type Flight, type Goal, type Ways } from './options'
 
 const HOUR = 3600
 const stage = (hours: number, km: number) => ({ seconds: hours * HOUR, metres: km * 1000 })
@@ -35,10 +35,10 @@ test('a hire car is skipped when public transport is quicker than collecting one
 
 test('each goal wins on its own measure, and the parts add up', () => {
   const all = GOALS.map((goal) => ({ goal, ...choose(far, goal, 'any')! }))
-  const figure = { time: 'seconds', distance: 'metres', economy: 'cost', environment: 'carbon' } as const
+  const figure = { time: (c: Choice) => c.seconds, distance: (c: Choice) => c.metres, balance: (c: Choice) => c.seconds / 2 + c.metres * 3600 / 80_000 / 2, economy: (c: Choice) => c.cost, environment: (c: Choice) => c.carbon }
   for (const mine of all) {
     const f = figure[mine.goal]
-    for (const other of all) expect(mine[f], `${mine.goal} against ${other.goal}`).toBeLessThanOrEqual(other[f])
+    for (const other of all) expect(f(mine), `${mine.goal} against ${other.goal}`).toBeLessThanOrEqual(f(other))
     for (const k of ['seconds', 'metres', 'cost', 'carbon'] as const) expect(mine.parts.reduce((n, p) => n + p[k]!, 0)).toBeCloseTo(mine[k])
   }
 })
@@ -52,6 +52,12 @@ test('for the environment, trains and full cars come well before driving alone o
   expect(driveCarbon(200_000, 4)).toBeCloseTo(alone / 4)
   const fly = choose({ ...nowhere, flights: [{ ...flight, fly: stage(4, 500) }] }, 'environment', 'any')!
   expect(fly.carbon).toBeGreaterThan(100)
+})
+
+test('balance counts an hour and 80 km the same', () => {
+  const toll = (seconds: number, metres: number) => burdenOf('balance', { seconds, metres, cost: 50, carbon: 50 })
+  expect(toll(2 * HOUR, 0)).toBeCloseTo(toll(0, 160_000))
+  expect(toll(HOUR, 80_000)).toBeCloseTo(HOUR)
 })
 
 test('a shared car asks less of the group, whatever the goal', () => {

@@ -14,7 +14,7 @@ import { placeName, type Place } from './lib/geocode'
 import { nextColour } from './lib/colours'
 import { debounce } from './lib/net'
 import { DOOR_SECONDS, shareCars } from './lib/auto'
-import { burdenOf, choose, crossingCarbon, crossingCost, driveCarbon, fuelCost, GOALS, groupBurden, PRICES, type Choice, type Goal, type Shared, type Stage, type Toll, type Ways } from './lib/options'
+import { burdenOf, choose, crossingCarbon, crossingCost, driveCarbon, fuelCost, GOALS, groupBurden, isTotal, PRICES, type Choice, type Goal, type Shared, type Stage, type Toll, type Ways } from './lib/options'
 import { airport, airportId, airportsWithin, distanceKm, flightBetween, mayFly, nearbyAirports, type Airport } from './lib/flights'
 import { fromHash, readSaved, readStore, writeStore, GOAL_CODE, OWN_WAY, TRAVEL_CODE, type Saved } from './lib/saved'
 import { driveRoute, driveTable, transitTimes, TRANSIT_BATCH, type JourneyPart, type TravelMode } from './lib/travel'
@@ -177,7 +177,7 @@ const driveOf = (parts: JourneyPart[] = []): Stage =>
 const totalOf = (parts: JourneyPart[]): Toll => parts.reduce(
   (n, p) => ({ seconds: n.seconds + p.seconds, metres: n.metres + p.metres, cost: n.cost + (p.cost ?? 0), carbon: n.carbon + (p.carbon ?? 0) }),
   { seconds: 0, metres: 0, cost: 0, carbon: 0 })
-const noPlans = (): Snapshot['plans'] => ({ time: null, distance: null, economy: null, environment: null })
+const noPlans = (): Snapshot['plans'] => ({ time: null, distance: null, balance: null, economy: null, environment: null })
 const legKey = (points: F.LatLng[]) => points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';')
 
 export class Engine {
@@ -797,9 +797,9 @@ export class Engine {
     }
     const journeys = F.journeys(chosen, fixed, { ...this.look, plans: rough })
     const before = new Map([...this.calcs].map(([goal, c]) => [goal, `${c.best.key}${this.stopsKey(c)}`]))
-    // Time and distance are evened out between people. Cost and emissions are the group's, so the lowest total wins.
+    // Time, distance and their balance are evened out between people. Cost and emissions are the group's, so the lowest total wins.
     const rate = (goal: Goal, places: Cand[], trip: (id: number, key: string) => Trip | null | undefined) =>
-      F.scoreCandidates(this.people, places, (id, k) => { const x = trip(id, k); return x && burdenOf(goal, x) }, goal === 'time' || goal === 'distance' ? undefined : 0)
+      F.scoreCandidates(this.people, places, (id, k) => { const x = trip(id, k); return x && burdenOf(goal, x) }, isTotal(goal) ? 0 : undefined)
     const ranked = new Map(GOALS.map((goal) => {
       const solo = this.solo(goal)
       return [goal, { solo, scored: rate(goal, cands, this.trips(journeys, solo, goal)) }]
@@ -816,7 +816,7 @@ export class Engine {
       }
       let best: { plan: Arranged; score: number } | null = null
       const places = this.alternatives(scored)
-      if (goal === 'economy' || goal === 'environment') places.push(...this.nearHomes(scored))
+      if (isTotal(goal)) places.push(...this.nearHomes(scored))
       for (const { cand } of places) { const next = attempt(cand); if (next && (!best || next.score < best.score)) best = next }
       // Sharing changes which place is best, so look once more with those cars.
       if (best?.plan.cars.length) {

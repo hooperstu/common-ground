@@ -2,8 +2,8 @@
 
 Find where a group of up to 30 people anywhere in Europe should meet, and how everyone gets there.
 
-Add people by postcode or address. Common Ground works out four complete plans, for **time**, **distance**, **economy**
-(the lowest cost) and the **environment**. Each has its own meeting point, who shares a car, who is collected from home or
+Add people by postcode or address. Common Ground works out five complete plans, for **time**, **distance**, **time and distance**
+balanced, **economy** (the lowest cost) and the **environment**. Each has its own meeting point, who shares a car, who is collected from home or
 on the way, and how each person travels. Pick one to see every route on the map. Switch on **Advanced** to set
 any of those choices for one person, and the plans work round it.
 
@@ -17,8 +17,8 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 2. **Drive-time grid.** The app lays a grid of candidate spots over everyone's area and fetches the
    drive time from every person to every spot from the public [OSRM](https://project-osrm.org)
    server, in a handful of table requests. Spots far from any road (sea, moorland) are dropped.
-3. **Four plans (run in the browser).** For each goal, everyone gets their best journey to every spot, and the best few
-   spots are planned in full, lifts included. See The four plans. Because this uses cached times, moving any slider
+3. **Five plans (run in the browser).** For each goal, everyone gets their best journey to every spot, and the best few
+   spots are planned in full, lifts included. See The five plans. Because this uses cached times, moving any slider
    updates the result with no network calls.
 4. **Sharpening.** Once things settle, a finer grid is fetched around each winner.
 5. **Zone.** Every spot scoring within about 4% (or 3 minutes) of the best is fitted with an
@@ -26,16 +26,17 @@ It is a static site with no running costs, hosted on GitHub Pages and built with
 6. **Routes.** Real road routes to the meeting point are fetched in the background, cached, and drawn
    in each person's colour. Until a route arrives a dotted line is shown.
 
-## The four plans
+## The five plans
 
 | Plan | What a journey is measured by | Which spot wins |
 |---|---|---|
 | Time | Its time | The most even: three quarters the hardest journey, one quarter the average |
 | Distance | Its miles, by air and road alike | The most even, in the same way |
+| Time and distance | Half its time and half its miles, counting 80 km as an hour | The most even, in the same way |
 | Economy | Its cost, shared between everyone in a car | The lowest total for the group |
 | Environment | Its CO₂, shared between everyone in a car | The lowest total for the group |
 
-Outside the time plan, an hour still counts for a little, so nobody spends hours to save pennies (`TIME_SHARE` in
+In the distance, economy and environment plans, an hour still counts for a little, so nobody spends hours to save pennies (`TIME_SHARE` in
 `src/lib/options.ts`). Each person's *travel* slider makes their journey count up to 4× as much (*much less*) or down to ¼
 (*much more*). Every goal checks the plans made for the others too, so none is beaten on its own measure.
 

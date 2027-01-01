@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { Result } from './engine'
-import type { Ways } from './lib/options'
+import { GOALS, type Ways } from './lib/options'
 
 // Road times are straight-line guesses, so nothing here touches the network.
 vi.mock('./lib/travel', () => ({
@@ -93,7 +93,7 @@ test('lifts are arranged by themselves: from home when the car passes close by, 
 
 test('choices made by hand hold in every plan, and can be handed back', async () => {
   const { engine, of } = await west((e, id) => { e.setRide(id('Tau'), null); e.setRide(id('Exe'), id('Bar')); e.setCarMode(id('Exe'), 'home') })
-  for (const goal of ['time', 'distance', 'economy', 'environment'] as const) {
+  for (const goal of GOALS) {
     expect(of(goal, 'Tau').car).toBeNull()
     expect(of(goal, 'Bar').car!.driving).toBe(true)
     expect(of(goal, 'Exe').person.carMode).toBe('home')
@@ -105,7 +105,7 @@ test('choices made by hand hold in every plan, and can be handed back', async ()
 test('someone set to travel much less has a shorter journey in every plan, even as a passenger', async () => {
   const { of } = await west()
   const less = await west((e, id) => e.setWeight(id('Bar'), -100))
-  for (const goal of ['time', 'distance', 'economy', 'environment'] as const) {
+  for (const goal of GOALS) {
     expect(less.of(goal, 'Bar').seconds, goal).toBeLessThan(of(goal, 'Bar').seconds)
   }
 })
@@ -118,7 +118,7 @@ test('a full list is planned in a moment, with nobody in an overfull car', async
   const from = performance.now()
   ;(engine as unknown as { recompute(): void }).recompute()
   const ms = performance.now() - from
-  console.log(`30 people, four plans: ${Math.round(ms)} ms`)
+  console.log(`30 people, five plans: ${Math.round(ms)} ms`)
   // About half a second on a laptop; build machines are slower.
   expect(ms).toBeLessThan(3000)
   for (const p of Object.values(engine.getSnapshot().plans)) for (const r of p!.people) expect(r.car?.with.length ?? 0).toBeLessThan(5)

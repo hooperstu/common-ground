@@ -83,6 +83,14 @@ test('for distance, a car group and someone far away meet part way, on even jour
   expect(result.longest - result.shortest).toBeLessThan(2.5 * 3600)
 }, 30000)
 
+test('balancing time and distance, everyone meets part way too', async () => {
+  const { result, of } = await carAnd(palma, 0, (engine) => engine.setGoal('balance'))
+  for (const name of ['Dee', 'Pat']) expect(modes(of(name))).toContain('fly')
+  expect(result.point.lat).toBeGreaterThan(41)
+  expect(result.point.lat).toBeLessThan(50.5)
+  expect(result.longest).toBeLessThan(8 * 3600)
+}, 30000)
+
 test('someone set to travel much more comes to the car group', async () => {
   const { of } = await carAnd(palma, 100)
   expect(modes(of('Pat'))).toContain('fly')
